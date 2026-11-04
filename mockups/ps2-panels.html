@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PS2 Panels Mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --yellow:#e6e04a; --cyan:#3fc6ff; --grey:#8a8a8a;
+  --x:#9aa6ff; --o:#ff5a5a; --t:#3fd08a; --s:#ff7ac8;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#1a1a1a;font-family:Montserrat,Arial,sans-serif;font-weight:500;color:#fff;padding:34px 24px;display:flex;flex-wrap:wrap;gap:34px 24px;justify-content:center}
+.cap{width:100%;text-align:center;color:#aaa;font-size:13px}
+.wrap{position:relative}
+.label{position:absolute;top:-22px;left:0;color:#999;font-size:12px}
+.phone{width:375px;height:812px;position:relative;overflow:hidden;border-radius:28px;background:#000;box-shadow:0 0 0 2px #333,0 20px 60px #000}
+
+/* PS2 system font: wide, tracked, thin dark outline */
+.t{letter-spacing:.05em;text-shadow:-1px 0 #000,1px 0 #000,0 -1px #000,0 1px #000,1px 1px 2px #000}
+.t.c{text-shadow:-1px 0 #000,1px 0 #000,0 -1px #000,0 1px #000,0 0 8px #3fc6ff66}
+.t.y{color:var(--yellow)} .t.c{color:var(--cyan)} .t.g{color:var(--grey)}
+
+/* letterbox bars */
+.topbar,.botbar{position:absolute;left:0;right:0;background:#000;z-index:5;display:flex;align-items:center;padding:0 18px;font-size:15px}
+.topbar{top:0;height:96px;padding-top:40px;justify-content:space-between}
+.botbar{bottom:0;height:92px;padding-bottom:22px;justify-content:center;gap:22px}
+.btn{display:inline-flex;align-items:center;gap:7px;font-size:16px;letter-spacing:.05em;color:#ddd}
+.pad{width:20px;height:20px;display:inline-grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 40% 35%,#5a5a62,#2a2a30);font-size:13px;font-weight:700;line-height:1}
+.pad.x{color:var(--x)}
+.pad.o,.pad.t,.pad.s{font-size:0}
+.pad.o::before{content:"";width:9px;height:9px;border:2.2px solid var(--o);border-radius:50%}
+.pad.s::before{content:"";width:8px;height:8px;border:2px solid var(--s)}
+.pad.t::before{content:"";width:12px;height:11px;margin-top:-1px;background:var(--t);clip-path:polygon(50% 0,100% 100%,0 100%,50% 0,50% 30%,22% 82%,78% 82%,50% 30%);clip-rule:evenodd}
+
+/* ============ 1. main menu ============ */
+.m-items{position:absolute;top:470px;left:0;right:0;text-align:center}
+.m-items .t{font-size:30px;display:block}
+.m-items .t.g{font-size:26px;margin-top:-12px;opacity:.7;position:relative}
+.m-items .t.c{position:relative;z-index:1}
+.orb{position:absolute;left:50%;top:230px;width:220px;height:170px;transform:translateX(-50%)}
+.orb svg{width:100%;height:100%;overflow:visible;animation:orbspin 8s linear infinite}
+@keyframes orbspin{to{transform:rotateY(360deg)}}
+.orb::after{content:"";position:absolute;inset:-40px;background:radial-gradient(closest-side,#16204a66,transparent);z-index:-1}
+
+/* ============ 2–3. browser (grey studio backdrop) ============ */
+.studio{position:absolute;inset:0;background:
+  radial-gradient(90% 60% at 18% 22%,#d9d9d4 0%,#a9a9a4 35%,transparent 70%),
+  linear-gradient(150deg,#bcbcb6 0%,#8c8c88 35%,#4a4a48 70%,#1e1e1e 100%)}
+.studio.green{background:
+  radial-gradient(90% 60% at 80% 18%,#eef3e4 0%,#bcc8b4 35%,transparent 70%),
+  linear-gradient(210deg,#cfd8c4 0%,#8f9a8c 40%,#4c5258 75%,#25282e 100%)}
+.hdr{position:absolute;top:104px;left:18px;right:18px;display:flex;justify-content:space-between;align-items:flex-start;z-index:4;font-size:17px}
+.ps2tag{font-size:19px;font-weight:700;color:#7a7a7a;letter-spacing:.02em;text-shadow:-1px 0 #333,1px 0 #333,0 -1px #333,0 1px #333}
+.small{font-size:.72em}
+
+/* memory card model */
+.cards{position:absolute;top:290px;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:70px}
+.mc{width:118px;height:118px;position:relative;transform:perspective(380px) rotateX(18deg)}
+.mc .body{position:absolute;inset:0;border-radius:6px;background:linear-gradient(#3a3a3a,#1c1c1c);box-shadow:inset 0 2px 0 #5a5a5a,inset 0 -6px 0 #0c0c0c,0 10px 14px #0007}
+.mc .notch{position:absolute;top:-1px;left:50%;width:30px;height:12px;transform:translateX(-50%);background:#202020;border-radius:0 0 6px 6px;box-shadow:inset 0 -2px 0 #444}
+.mc .lab{position:absolute;left:12px;right:12px;top:44px;bottom:14px;border-radius:3px;background:linear-gradient(#2a2a2a,#151515);box-shadow:inset 0 1px 0 #0a0a0a,inset 0 -1px 0 #4a4a4a}
+.mc .lab::before{content:"";position:absolute;left:0;right:0;top:-12px;height:6px;background:#2c2c2c;border-radius:2px}
+.mc.on::after{content:"";position:absolute;left:50%;top:50%;width:190px;height:150px;transform:translate(-50%,-46%);background:radial-gradient(closest-side,#fff 0%,#fffffff0 18%,#ffffff88 38%,#ffffff22 62%,transparent);mix-blend-mode:screen;animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.75}}
+.mc-name{text-align:center;margin-top:16px;font-size:15px}
+
+/* saves grid */
+.sub{font-size:14px;color:#fff;margin-top:3px;letter-spacing:.05em}
+.blk{display:inline-block;width:18px;height:18px;background:#111;box-shadow:0 0 0 1px #555;vertical-align:-3px;margin-right:8px}
+.saves{position:absolute;top:190px;left:10px;right:10px;display:grid;grid-template-columns:repeat(4,1fr);gap:22px 0;justify-items:center}
+.sv{width:78px;height:78px;display:grid;place-items:center;font-size:46px;position:relative;filter:saturate(1.2) contrast(1.08) drop-shadow(-1px -1px 0 #ffffff55) drop-shadow(3px 7px 3px #0009);animation:bob 3s ease-in-out infinite}
+.sv::after{content:"";position:absolute;left:18px;right:18px;bottom:2px;height:8px;border-radius:50%;background:radial-gradient(#0006,transparent 70%);z-index:-1}
+.sv:nth-child(3n){animation-delay:-1s}.sv:nth-child(3n+1){animation-delay:-2s}
+@keyframes bob{50%{transform:translateY(-4px) rotate(4deg)}}
+.sv.on::before{content:"";position:absolute;inset:-26px;background:radial-gradient(closest-side,#fff,#ffffffcc 30%,#ffffff44 60%,transparent);z-index:-1}
+.sv.on{animation:spin 3s linear infinite}
+@keyframes spin{0%{transform:rotateY(0)}100%{transform:rotateY(360deg)}}
+.down{position:absolute;left:50%;bottom:128px;transform:translateX(-50%);width:0;height:0;border:11px solid transparent;border-top:14px solid #3a6cff;filter:drop-shadow(0 0 4px #3a6cffaa)}
+
+/* ============ 4. system configuration ============ */
+.violet{position:absolute;inset:0;background:radial-gradient(70% 50% at 30% 38%,#5a4a9a 0%,#3e3378 40%,#2a2358 75%,#1c1840 100%)}
+.beams{position:absolute;left:96px;top:318px;width:0;height:0}
+.beam{position:absolute;left:0;top:0;width:var(--w,30px);height:var(--l);transform-origin:50% 0;transform:translateX(-50%) rotate(var(--r));
+  background:linear-gradient(90deg,#1a4ab055,#5fb8ffcc 35%,#d8f0ff 50%,#5fb8ffcc 65%,#1a4ab055);border-radius:40%/8%;filter:blur(2px);opacity:.8;
+  -webkit-mask:linear-gradient(#000 0,#000 45%,transparent);mask:linear-gradient(#000 0,#000 45%,transparent)}
+.beam::after{content:"";position:absolute;inset:-6px;border-radius:inherit;box-shadow:0 0 18px 6px #3a8cff55}
+.bloom{position:absolute;inset:0;background:radial-gradient(55% 40% at 26% 39%,#9fd0ff40,transparent 70%);mix-blend-mode:screen;pointer-events:none}
+.core{position:absolute;left:96px;top:318px;width:70px;height:70px;transform:translate(-50%,-50%);background:radial-gradient(closest-side,#fff,#bfe6ffaa 40%,transparent);filter:blur(1px)}
+.cube{position:absolute;width:62px;height:62px;transform-style:preserve-3d;animation:cspin var(--d,14s) linear infinite}
+.cube i{position:absolute;inset:0;background:linear-gradient(135deg,#ffffff50,#20204855 45%,#0a0a2066 70%,#ffffff22);box-shadow:inset 0 0 0 1.5px #ffffffdd,inset 0 0 6px #fff,inset 0 0 18px #ffffff40;filter:blur(.3px)}
+.cube:not(.blue) i:nth-child(odd){background:linear-gradient(160deg,#ffffff70,#ffffff10 40%,#10103055)}
+.cube.blue i{background:linear-gradient(135deg,#7fd0ff,#1a6cff 60%,#0a3aa8);box-shadow:inset 0 0 0 1.5px #bfe6ff}
+.cube i:nth-child(1){transform:translateZ(31px)}
+.cube i:nth-child(2){transform:rotateY(90deg) translateZ(31px)}
+.cube i:nth-child(3){transform:rotateY(180deg) translateZ(31px)}
+.cube i:nth-child(4){transform:rotateY(-90deg) translateZ(31px)}
+.cube i:nth-child(5){transform:rotateX(90deg) translateZ(31px)}
+.cube i:nth-child(6){transform:rotateX(-90deg) translateZ(31px)}
+@keyframes cspin{from{transform:rotateX(var(--a,20deg)) rotateY(0)}to{transform:rotateX(var(--a,20deg)) rotateY(360deg)}}
+.cfg{position:absolute;right:20px;top:470px;text-align:right;z-index:3}
+.cfg .h{font-size:21px}
+.cfg .item{font-size:20px;margin-top:12px;display:flex;justify-content:flex-end;align-items:center;gap:12px}
+.cfg .val{font-size:20px;margin-top:8px;margin-right:30px}
+.arrows{display:inline-flex;flex-direction:column;gap:2px}
+.arrows b{width:0;height:0;border:7px solid transparent}
+.arrows b:first-child{border-bottom:8px solid #aab;border-top:0}
+.arrows b:last-child{border-top:8px solid #aab;border-bottom:0}
+.cfg .other{font-size:16px;margin-top:22px;opacity:.55}
+
+/* ============ 5. confirm dialog ============ */
+.room{position:absolute;inset:0;background:url(../public/scenes/home-hi.jpg) center/cover}
+.dim{position:absolute;inset:0;background:#000a}
+.dlg{position:absolute;left:14px;right:14px;top:300px;background:#0e1f4a;border:1px solid #2a4a9a;box-shadow:0 0 0 1px #000,0 10px 30px #000}
+.dlg .bar{background:linear-gradient(#2a6cff,#1446d0);text-align:center;padding:6px;font-size:16px}
+.dlg .txt{padding:16px 16px 6px;font-size:15px;line-height:1.55}
+.dlg .row{display:flex;justify-content:space-around;padding:22px 10px 22px}
+.dlg .b{font-size:16px;padding:8px 26px;border-radius:20px}
+.dlg .b.on{background:radial-gradient(ellipse at 50% 40%,#3a8cff,#1446d0 70%);box-shadow:0 0 0 2px #6ab0ff,0 0 16px #3a8cff,inset 0 2px 6px #9fd0ff}
+.dlg .b:not(.on){background:#0a1638;box-shadow:inset 0 0 0 1px #1d3270}
+</style>
+</head>
+<body>
+<div class="cap">Мини-ты · интерфейс по экранам системного меню PS2: главное меню, браузер карт памяти, сохранения, настройки системы, окно подтверждения</div>
+
+<!-- 1. Главное меню -->
+<div class="wrap"><div class="label">1 · Главное меню</div>
+<div class="phone">
+  <div class="orb">
+    <svg viewBox="-110 -85 220 170">
+      <defs>
+        <filter id="gl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <filter id="gl2" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+      </defs>
+      <g fill="none" stroke="#2f8cff" stroke-width="2.2" opacity=".85" filter="url(#gl)">
+        <path d="M-80,-10 C-60,-60 50,-70 80,-20 C95,10 40,35 -10,25 C-60,15 -70,40 -30,58"/>
+        <path d="M-75,15 C-50,-35 40,-45 75,0 C90,30 30,60 -20,48" stroke="#5fb0ff"/>
+        <path d="M-60,-40 C-20,-70 60,-50 70,-30 C60,0 -10,-15 -60,10" stroke="#1a5ad0"/>
+        <path d="M-85,0 C-70,50 30,70 60,45" stroke="#3fa0ff" opacity=".6"/>
+      </g>
+      <g fill="none" stroke="#7fc4ff" stroke-width=".9" opacity=".7" filter="url(#gl)">
+        <path d="M-88,8 C-60,-50 60,-62 76,-30"/><path d="M-73,-28 C-30,10 40,0 76,12"/>
+        <path d="M-30,-58 C-70,0 -40,50 -12,62"/><path d="M22,-60 C70,-30 70,30 -12,62"/>
+        <path d="M-80,20 C-40,-10 30,-20 72,-33" opacity=".6"/>
+      </g>
+      <ellipse cx="0" cy="0" rx="70" ry="45" fill="#1a4ad0" opacity=".18" filter="url(#gl2)"/>
+      <g fill="#fff" filter="url(#gl)">
+        <circle cx="-30" cy="-58" r="5"/><circle cx="22" cy="-60" r="5"/><circle cx="72" cy="-33" r="5"/>
+        <circle cx="-73" cy="-28" r="5"/><circle cx="-88" cy="8" r="5"/><circle cx="76" cy="12" r="5"/>
+        <circle cx="-12" cy="62" r="5"/>
+      </g>
+    </svg>
+  </div>
+  <div class="m-items">
+    <span class="t c">Комната</span>
+    <span class="t g">Настройки системы</span>
+  </div>
+  <div class="botbar" style="justify-content:space-between;padding:0 28px 22px"><span class="btn"><span class="pad x">✕</span>Войти</span><span class="btn"><span class="pad t">△</span>Версия</span></div>
+</div></div>
+
+<!-- 2. Браузер: карты памяти -->
+<div class="wrap"><div class="label">2 · Браузер: две карты памяти</div>
+<div class="phone">
+  <div class="studio"></div>
+  <div class="topbar"></div>
+  <div class="hdr"><span class="ps2tag">PS2</span><span class="t y">Дела <span class="small">(PS2)</span>/1</span></div>
+  <div class="cards">
+    <div><div class="mc on"><div class="body"></div><div class="notch"></div><div class="lab"></div></div></div>
+    <div><div class="mc"><div class="body"></div><div class="notch"></div><div class="lab"></div></div></div>
+  </div>
+  <div class="botbar"><span class="btn"><span class="pad x">✕</span>Войти</span><span class="btn"><span class="pad o">○</span>Назад</span></div>
+</div></div>
+
+<!-- 3. Сохранения = дела и покупки -->
+<div class="wrap"><div class="label">3 · Карта «Дела»: каждое дело — сохранение</div>
+<div class="phone">
+  <div class="studio green"></div>
+  <div class="topbar"></div>
+  <div class="hdr" style="top:100px">
+    <div><div class="t" style="font-size:16px"><span class="blk"></span>Дела <span class="small">(PS2)</span>/1</div><div class="sub t">3 из 8 свободно</div></div>
+    <div style="text-align:right"><div class="t y" style="font-size:16px">Позвонить маме</div><div class="t" style="font-size:14px;margin-top:3px">сегодня</div></div>
+  </div>
+  <div class="saves" style="top:200px">
+    <div class="sv on">📞</div><div class="sv">🥛</div><div class="sv">🍞</div><div class="sv">💧</div>
+    <div class="sv">🩺</div><div class="sv">📦</div><div class="sv">🧺</div><div class="sv">🏃</div>
+    <div class="sv">💊</div><div class="sv">📚</div><div class="sv">🧾</div><div class="sv">🪴</div>
+    <div class="sv">🍎</div><div class="sv">✉️</div><div class="sv">🧹</div><div class="sv">🎁</div>
+  </div>
+  <div class="down"></div>
+  <div class="botbar"><span class="btn"><span class="pad x">✕</span>Готово</span><span class="btn"><span class="pad s">□</span>Новое</span><span class="btn"><span class="pad o">○</span>Назад</span></div>
+</div></div>
+
+<!-- 4. Настройки системы = деньги -->
+<div class="wrap"><div class="label">4 · Настройки системы → Деньги</div>
+<div class="phone">
+  <div class="violet"></div>
+  <div class="beams">
+    <div class="beam" style="--r:-160deg;--l:250px"></div><div class="beam" style="--r:-130deg;--l:300px"></div>
+    <div class="beam" style="--r:-100deg;--l:260px"></div><div class="beam" style="--r:-60deg;--l:340px"></div>
+    <div class="beam" style="--r:-25deg;--l:380px"></div><div class="beam" style="--r:10deg;--l:300px"></div>
+    <div class="beam" style="--r:40deg;--l:260px"></div><div class="beam" style="--r:150deg;--l:240px"></div>
+    <div class="beam" style="--r:180deg;--l:280px"></div>
+    <div class="beam" style="--r:-80deg;--l:200px;--w:18px"></div><div class="beam" style="--r:-5deg;--l:220px;--w:20px"></div>
+    <div class="beam" style="--r:110deg;--l:200px;--w:22px"></div>
+  </div>
+  <div class="bloom"></div>
+  <div class="core"></div>
+  <div style="position:absolute;inset:0;perspective:600px">
+    <div class="cube" style="left:60px;top:150px;--d:16s"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="cube" style="left:10px;top:270px;--d:20s;--a:-15deg"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="cube" style="left:160px;top:250px;--d:12s;--a:35deg"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="cube" style="left:30px;top:410px;--d:18s"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="cube blue" style="left:130px;top:430px;--d:10s;--a:25deg"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
+  <div class="topbar" style="padding:40px 18px 0"><span class="t">2026/10/29</span><span class="t">☀ 21:47:10</span></div>
+  <div class="cfg">
+    <div class="t y h">Деньги</div>
+    <div class="item"><span class="t c">Бюджет на месяц</span><span class="arrows"><b></b><b></b></span></div>
+    <div class="t val">40 000 ₽</div>
+    <div class="t other">Потрачено · 24 800 ₽</div>
+    <div class="t other" style="margin-top:8px">Хочу купить · 2</div>
+  </div>
+  <div class="botbar" style="gap:14px"><span class="btn"><span class="pad s">□</span>Трата</span><span class="btn"><span class="pad x">✕</span>Изменить</span><span class="btn"><span class="pad o">○</span>Назад</span></div>
+</div></div>
+
+<!-- 5. Окно подтверждения -->
+<div class="wrap"><div class="label">5 · Окно подтверждения поверх комнаты</div>
+<div class="phone">
+  <div class="room"></div><div class="dim"></div>
+  <div class="dlg">
+    <div class="bar t">Подтверждение</div>
+    <div class="txt">Ты купила молоко. Покормить мини-тебя?<br>Если вставлена карта памяти (PS2), не вынимайте её во время сохранения.</div>
+    <div class="row"><span class="b on t">Покормить</span><span class="b t">Не сейчас</span></div>
+  </div>
+  <div class="botbar"><span class="btn"><span class="pad x">✕</span>Выбрать</span><span class="btn"><span class="pad o">○</span>Назад</span></div>
+</div></div>
+</body>
+</html>

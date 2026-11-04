@@ -1,0 +1,875 @@
+@import '@fontsource/pixelify-sans/400.css';
+@import '@fontsource/pixelify-sans/700.css';
+@import '@fontsource/nunito/800.css';
+@import '@fontsource/nunito/900.css';
+@import '@fontsource/comfortaa/400.css';
+@import '@fontsource/comfortaa/600.css';
+@import '@fontsource/comfortaa/700.css';
+@import '@fontsource/montserrat/500.css';
+@import '@fontsource/montserrat/600.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #000;
+  font-family: 'Trebuchet MS', Verdana, system-ui, sans-serif;
+  font-size: 15px;
+  color: #fff;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea,
+select {
+  user-select: text;
+  -webkit-user-select: text;
+  font: inherit;
+}
+
+@layer components {
+  /* компьютер в комнате: внутри живёт Win95 */
+  .win95 {
+    font-family: 'Pixelify Sans', monospace;
+    color: #000;
+    -webkit-font-smoothing: none;
+  }
+  /* интерфейс в стиле системного меню PS2: без рамок — тёмная дымка, круглый шрифт со слабым голубым свечением,
+     выбранный пункт — светящаяся полоса с линией слева */
+  .ps-panel {
+    font-family: 'Comfortaa', 'Montserrat', Arial, sans-serif;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: #e4ecff;
+    background: linear-gradient(180deg, rgba(6, 10, 30, 0.94), rgba(2, 4, 14, 0.97));
+    border-top: 1px solid rgba(106, 168, 255, 0.35);
+    border-radius: 0;
+    box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.5);
+  }
+  .ps-panel {
+    text-shadow: 0 0 6px rgba(120, 170, 255, 0.35), 0 1px 2px #000;
+  }
+  /* бумажные записки, компьютер Win95 и поля ввода — без обводки и разрядки PS2 */
+  .ps-panel .paper,
+  .ps-panel .win95,
+  .ps-panel .ps-input {
+    text-shadow: none;
+    letter-spacing: normal;
+  }
+  .ps-panel [class*='1b237a'] {
+    color: #fff !important;
+  }
+  .ps-panel [class*='b8c8ff'],
+  .ps-panel [class*='9ab8ff'],
+  .ps-panel [class*='3f489e'] {
+    color: #9aa6c8 !important;
+  }
+  .ps-title {
+    font-family: 'Comfortaa', 'Montserrat', Arial, sans-serif;
+    font-weight: 700;
+    color: #8ec0ff;
+    letter-spacing: 0.06em;
+    text-shadow: 0 0 8px rgba(80, 150, 255, 0.6), 0 1px 2px #000;
+  }
+  /* заголовок окна: разреженные бледно-голубые буквы над тонкой линией, без плашки */
+  .ps2-bar {
+    background: transparent;
+    text-align: left;
+    color: #bfd4ff;
+    font-size: 13px !important;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    border-bottom: 1px solid rgba(106, 168, 255, 0.18);
+  }
+  .ps-item {
+    @apply flex w-full items-center gap-3 px-3 py-2.5 text-left;
+    font-weight: 600;
+    color: #c8d6f4;
+    border-bottom: none;
+  }
+  /* стрелки барабана перекусов: голубые светящиеся треугольники по бокам, как курсоры меню PS2 */
+  .drum-arrow {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 48px;
+    height: 72px;
+    font-size: 30px;
+    color: #8fe4ff;
+    text-shadow: 0 0 10px rgba(80, 200, 255, 0.9), 0 0 2px #fff;
+    animation: drum-pulse 1.6s ease-in-out infinite;
+  }
+  .drum-arrow:active {
+    color: #fff;
+  }
+  @keyframes drum-pulse {
+    50% {
+      opacity: 0.55;
+    }
+  }
+  .ps-item:active,
+  .ps-item.on {
+    color: #fff;
+    background: linear-gradient(90deg, rgba(80, 130, 255, 0.38), rgba(80, 130, 255, 0.06) 75%, transparent);
+    box-shadow: inset 2px 0 0 #6aa8ff;
+  }
+  /* кнопка PS2: тёмная «капсула», нажатая/главная — светящаяся синяя */
+  .ps-btn {
+    @apply flex items-center justify-center gap-2 rounded-full px-4 py-2;
+    font-family: 'Comfortaa', 'Montserrat', Arial, sans-serif;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    color: #e4ecff;
+    background: rgba(10, 18, 48, 0.6);
+    box-shadow: inset 0 0 0 1px rgba(106, 168, 255, 0.35);
+    text-shadow: 0 0 6px rgba(120, 170, 255, 0.35), 0 1px 2px #000;
+  }
+  .ps-btn:active,
+  .ps-btn.on {
+    background: radial-gradient(ellipse at 50% 40%, #3a8cff, #1446d0 70%);
+    box-shadow: 0 0 0 2px #6ab0ff, 0 0 16px #3a8cff, inset 0 2px 6px #9fd0ff;
+  }
+  /* диктовка: пока идёт запись, кнопка микрофона пульсирует красным */
+  .mic-rec {
+    animation: mic-rec 1s ease-in-out infinite;
+  }
+  .ps-input {
+    @apply w-full px-3 py-2 outline-none;
+    font-family: 'Comfortaa', 'Montserrat', Arial, sans-serif;
+    color: #fff;
+    background: #050c24;
+    border: 1px solid #2a4a9a;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
+  }
+  .ps-input:focus {
+    border-color: #6ab0ff;
+    box-shadow: 0 0 10px rgba(58, 140, 255, 0.5), inset 0 2px 4px rgba(0, 0, 0, 0.6);
+  }
+  .ps-input::placeholder {
+    color: rgba(154, 166, 200, 0.6);
+  }
+  /* вкладки как пункты главного меню: выбранная голубая, остальные серые */
+  .s2-tabs {
+    @apply mb-3 flex gap-1 px-1;
+    border-bottom: 1px solid rgba(106, 176, 255, 0.25);
+  }
+  .s2-tab {
+    @apply flex-1 py-1.5 text-[14px];
+    font-family: 'Comfortaa', 'Montserrat', Arial, sans-serif;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    color: #8a8a8a;
+  }
+  .s2-tab.on {
+    color: #3fc6ff;
+    box-shadow: inset 0 -2px 0 #3fc6ff;
+    text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000, 0 0 8px rgba(63, 198, 255, 0.5) !important;
+  }
+  /* пункт кругового меню — синяя светящаяся капсула PS2 */
+  .s2-pill {
+    font-family: 'Comfortaa', 'Montserrat', Arial, sans-serif;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    color: #fff;
+    background: radial-gradient(ellipse at 50% 35%, #2a6cff, #10308c 75%);
+    box-shadow: 0 0 0 1.5px #6ab0ff, 0 0 12px rgba(58, 140, 255, 0.7), inset 0 2px 5px rgba(159, 208, 255, 0.6), 0 3px 8px rgba(0, 0, 0, 0.6);
+    text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000;
+  }
+  .s2-pill:active {
+    background: radial-gradient(ellipse at 50% 35%, #6ab0ff, #2a6cff 75%);
+  }
+  .s2-knob {
+    display: none;
+  }
+  /* бумага: записки, письма, календарь */
+  .paper {
+    background: #fbf6e6;
+    color: #2a2418;
+    font-family: 'Times New Roman', Times, serif;
+    box-shadow: 2px 3px 0 rgba(0, 0, 0, 0.35);
+  }
+  /* Win95: выпуклая рамка */
+  .out {
+    background: #c0c0c0;
+    box-shadow: inset -1px -1px #0a0a0a, inset 1px 1px #ffffff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+  }
+  /* утопленное поле */
+  .in {
+    background: #ffffff;
+    box-shadow: inset -1px -1px #ffffff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a;
+  }
+  .in-gray {
+    background: #c0c0c0;
+    box-shadow: inset -1px -1px #ffffff, inset 1px 1px #808080;
+  }
+  .btn {
+    @apply out flex items-center justify-center gap-1 px-2 py-1 active:pt-[5px] active:pl-[9px];
+    min-height: 30px;
+  }
+  .btn:active,
+  .btn.pressed {
+    box-shadow: inset -1px -1px #ffffff, inset 1px 1px #0a0a0a, inset -2px -2px #dfdfdf, inset 2px 2px #808080;
+  }
+  .btn.pressed {
+    background-image: repeating-conic-gradient(#c0c0c0 0 25%, #ffffff 0 50%);
+    background-size: 2px 2px;
+  }
+  .btn:disabled {
+    color: #808080;
+    text-shadow: 1px 1px #fff;
+  }
+  .field {
+    @apply in w-full px-2 py-1 outline-none;
+    min-height: 30px;
+  }
+  .titlebar {
+    background: linear-gradient(90deg, #000080, #1084d0);
+  }
+  .groupbox {
+    @apply relative mt-3 px-2 pb-2 pt-3;
+    box-shadow: inset -1px -1px #ffffff, inset 1px 1px #808080, inset -2px -2px #808080, inset 2px 2px #ffffff;
+  }
+  .groupbox > legend {
+    @apply absolute -top-2.5 left-2 bg-face px-1;
+  }
+  /* текст как в играх PS1: засечки и жёсткая тень */
+  .ps-text {
+    font-family: 'Times New Roman', Times, serif;
+    font-weight: 700;
+    color: #f4f0e8;
+    text-shadow: 2px 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+    letter-spacing: 0.01em;
+  }
+  .pixelated {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .scroll-95::-webkit-scrollbar {
+    width: 16px;
+  }
+  .scroll-95::-webkit-scrollbar-track {
+    background-image: repeating-conic-gradient(#c0c0c0 0 25%, #ffffff 0 50%);
+    background-size: 2px 2px;
+  }
+  .scroll-95::-webkit-scrollbar-thumb {
+    background: #c0c0c0;
+    box-shadow: inset -1px -1px #0a0a0a, inset 1px 1px #ffffff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+  }
+}
+
+.blink {
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* заставка */
+.boot-tower {
+  width: 7%;
+  transform-origin: bottom;
+  background: linear-gradient(0deg, rgba(150, 190, 255, 0.85), rgba(80, 120, 255, 0.15) 70%, transparent);
+  box-shadow: 0 0 14px rgba(110, 160, 255, 0.6);
+  animation: tower-rise 2.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes tower-rise {
+  from {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 0.85;
+  }
+}
+.boot-spark {
+  width: 3px;
+  height: 3px;
+  background: #cfe0ff;
+  box-shadow: 0 0 8px #8ab0ff;
+  animation: spark 3.2s ease-in-out infinite both;
+}
+@keyframes spark {
+  0% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-60px);
+  }
+}
+.boot-logo {
+  text-shadow: 0 0 18px rgba(140, 190, 255, 0.9), 0 0 40px rgba(80, 130, 255, 0.6);
+  animation: logo-in 1.2s ease-out both;
+}
+@keyframes logo-in {
+  from {
+    opacity: 0;
+    letter-spacing: 0.4em;
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* шкалы потребностей: тонкий тёмный желобок со светящейся заливкой */
+.need-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.need-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  border-right: 0 !important;
+  transition: width 0.6s, background 0.6s;
+}
+/* «шайба» слева в нижней панели — чёрный круг с синим светом, как фон главного меню */
+.s2-puck {
+  border-radius: 50%;
+  background: radial-gradient(circle, #16204a 0%, #050814 70%);
+  box-shadow: 0 0 0 1px #2a4a9a, 0 0 16px rgba(42, 108, 255, 0.4), 0 4px 10px rgba(0, 0, 0, 0.6);
+}
+.s2-inset {
+  background: transparent;
+}
+
+/* круговое меню */
+.pie-item {
+  animation: pie-in 0.18s ease-out both;
+}
+@keyframes pie-in {
+  from {
+    opacity: 0;
+    scale: 0.3;
+  }
+}
+.sheet-in {
+  animation: sheet-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+/* ромб над лицом героя в HUD: медленно поднимается и опускается */
+.gem-float {
+  animation: gem-float 2.4s ease-in-out infinite;
+}
+@keyframes gem-float {
+  0%,
+  100% {
+    margin-top: 0;
+  }
+  50% {
+    margin-top: -5px;
+  }
+}
+.gem-spin {
+  animation: gem-spin 3s linear infinite;
+  filter: drop-shadow(0 0 4px rgba(120, 255, 120, 0.6));
+}
+@keyframes gem-spin {
+  0% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(0.25);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+/* ===== сцены ===== */
+/* текст как в играх эпохи: белый с чёрной обводкой и тенью (всё в em — масштабируется с кадром) */
+/* пока говорит мини-ты — подписи сцены уходят (Stage) */
+.saying .ps {
+  opacity: 0;
+  pointer-events: none;
+}
+.ps {
+  transition: opacity 0.25s;
+  font-family: 'Times New Roman', Times, serif;
+  font-weight: 700;
+  line-height: 1.12;
+  color: #f4f2ea;
+  letter-spacing: 0.045em;
+  text-shadow: 0.055em 0 0 #121212, -0.055em 0 0 #121212, 0 0.055em 0 #121212, 0 -0.055em 0 #121212, 0.04em 0.04em 0 #121212,
+    -0.04em -0.04em 0 #121212, 0.04em -0.04em 0 #121212, -0.04em 0.04em 0 #121212, 0.09em 0.11em 0 rgba(0, 0, 0, 0.85);
+}
+.ps-clock {
+  font: 700 calc(var(--bh) * 0.03) 'Times New Roman', Times, serif;
+  color: #f0eee8;
+  letter-spacing: 0.02em;
+  text-shadow: 0.05em 0.06em 0 rgba(0, 0, 0, 0.9), 0 0 0.12em rgba(0, 0, 0, 0.6);
+}
+.scene-in {
+  animation: scene-in 0.45s ease-out both;
+}
+@keyframes scene-in {
+  from {
+    filter: brightness(0) blur(6px);
+    transform: scale(1.04);
+  }
+}
+.ps .g {
+  color: #33dc3a;
+}
+.ps .r {
+  color: #ec2a1e;
+}
+.ps-choice {
+  display: block;
+  text-align: left;
+}
+.ps-choice.on {
+  color: #ec2a1e;
+}
+.cover {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: 10px;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 62%, transparent 100%);
+  mask-image: radial-gradient(ellipse at center, #000 62%, transparent 100%);
+}
+/* старый телевизор: строки развёртки и виньетка */
+.crt {
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+}
+/* картинки не перетаскиваются: под 3D-комнатой лежит её кадр-заставка, а холст пропускает нажатия насквозь —
+   при удержании браузер тащил эту картинку и показывал её «призрак» поверх комнаты */
+img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+/* стоп-кадр чуть «дышит», чтобы сцена не казалась мёртвой */
+.still {
+  animation: still-breathe 9s ease-in-out infinite alternate;
+}
+@keyframes still-breathe {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.035) translateY(-0.6%);
+  }
+}
+.spark {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: radial-gradient(#fff, rgba(255, 255, 255, 0) 70%);
+  box-shadow: 0 0 10px 3px rgba(255, 255, 255, 0.55);
+  animation: spark-tw 1.8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes spark-tw {
+  50% {
+    opacity: 0.2;
+    transform: scale(0.6);
+  }
+}
+/* плашка «Новое чувство» */
+.moodlet {
+  color: #1b237a;
+  background: linear-gradient(180deg, #b3b9f0, #8a92d8);
+  border: 1.5px solid #e4e6ff;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px #3a4294, 0 3px 8px rgba(0, 0, 0, 0.4);
+  font: 900 10.5px/1.25 'Nunito', 'Arial Rounded MT Bold', sans-serif;
+  letter-spacing: 0.04em;
+  animation: sheet-in 0.3s ease-out both;
+}
+/* окно инвентаря */
+/* описание в аптечке — окно в стиле системного меню PS2, как остальные (.ps-panel) */
+.inv-desc {
+  background: linear-gradient(180deg, rgba(6, 10, 30, 0.94), rgba(2, 4, 14, 0.97));
+  border-top: 1px solid rgba(106, 168, 255, 0.35);
+  font-family: 'Comfortaa', 'Montserrat', Arial, sans-serif;
+  font-weight: 600;
+  color: #e4ecff;
+  text-shadow: 0 0 6px rgba(120, 170, 255, 0.35), 0 1px 2px #000;
+}
+.inv-desc > :first-child {
+  color: #8ec0ff;
+  font-weight: 700;
+}
+.inv-bar {
+  border-radius: 99px;
+  background: linear-gradient(180deg, #8a8ae8 0%, #2a2aa0 45%, #14145a 100%);
+  box-shadow: 0 0 0 1px #000, inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.inv-title {
+  font: 700 min(7vw, 30px) 'Times New Roman', serif;
+  letter-spacing: 0.03em;
+  background: linear-gradient(180deg, #ffffff 20%, #b8b8c8 55%, #f0f0f8 80%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(1px 2px 0 #000);
+}
+/* меню создания в духе скейт-игр начала 2000-х */
+.thps-title {
+  font: 900 italic min(8vw, 34px) 'Arial Black', 'Trebuchet MS', sans-serif;
+  color: #fff;
+  letter-spacing: 0.02em;
+  -webkit-text-stroke: 1px #000;
+  text-shadow: 3px 3px 0 #000, 0 0 10px rgba(255, 90, 40, 0.6);
+}
+.thps-item {
+  font: 700 1em 'Arial Narrow', 'Arial', sans-serif;
+  letter-spacing: 0.06em;
+  color: #e8e0d8;
+  text-shadow: 2px 2px 0 #000;
+}
+.thps-item.on {
+  color: #ff4a2a;
+}
+.tv-flicker {
+  mix-blend-mode: screen;
+  border-radius: 8px;
+  background: linear-gradient(120deg, rgba(255, 240, 120, 0.35), rgba(120, 200, 255, 0.2));
+  animation: tv-flick 2.4s steps(6) infinite;
+}
+@keyframes tv-flick {
+  0% { opacity: 0.2; filter: hue-rotate(0deg); }
+  30% { opacity: 0.55; filter: hue-rotate(90deg); }
+  55% { opacity: 0.15; }
+  80% { opacity: 0.45; filter: hue-rotate(220deg); }
+  100% { opacity: 0.25; filter: hue-rotate(320deg); }
+}
+.tv-light {
+  background: radial-gradient(ellipse 60% 35% at 50% 50%, rgba(170, 190, 255, 0.16), transparent 70%);
+  mix-blend-mode: screen;
+  animation: tv-light 1.7s ease-in-out infinite alternate;
+}
+@keyframes tv-light {
+  from { opacity: 0.4; }
+  to { opacity: 1; }
+}
+
+/* в сценах со списком панель — нижняя половина экрана, сверху видна сама сцена */
+.list-scene .ps-panel {
+  height: auto !important;
+  max-height: 48vh !important;
+}
+.list-scene.tall .ps-panel {
+  max-height: 56vh !important;
+}
+/* комната привычек в общем виде: лист — узкой панелью слева внизу, в пустом месте у стола; бильярд справа открыт */
+.list-scene.narrow > .fixed {
+  right: auto;
+  width: min(56vw, 360px);
+}
+.list-scene.narrow .ps-panel {
+  max-height: 40vh !important;
+}
+/* в узкой панели строка ввода плотнее: поле не обрезается («Exercise,»), кнопки поменьше, подсказка в поле — мельче */
+.list-scene.narrow form {
+  gap: 4px;
+}
+.list-scene.narrow .ps-input {
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.list-scene.narrow form .ps-btn {
+  padding: 4px 8px !important;
+}
+
+/* ===== живая комната ===== */
+/* вырезка всегда чуть крупнее оригинала под ней — исходный край не выглядывает при движении */
+.obj {
+  transform: scale(1.012);
+  transition: transform 0.28s cubic-bezier(0.3, 1.6, 0.5, 1), filter 0.28s;
+  will-change: transform;
+}
+.obj.hot {
+  transform: translateY(-1.5%) scale(1.06) !important;
+  filter: brightness(1.18) saturate(1.1) drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 7px rgba(150, 205, 255, 0.95)) drop-shadow(0 6px 8px rgba(0, 0, 0, 0.55)) !important;
+  animation: none;
+}
+.anim-sway {
+  animation: obj-sway 5.5s ease-in-out infinite alternate;
+}
+@keyframes obj-sway {
+  from {
+    transform: rotate(-0.6deg) scale(1.022);
+  }
+  to {
+    transform: rotate(0.7deg) scale(1.022);
+  }
+}
+.anim-breathe {
+  animation: obj-breathe 3.2s ease-in-out infinite alternate;
+}
+@keyframes obj-breathe {
+  from {
+    transform: scale(1.012);
+  }
+  to {
+    transform: scale(1.03) translateY(-0.3%);
+  }
+}
+.anim-flicker {
+  animation: obj-flicker 0.9s steps(3) infinite;
+}
+@keyframes obj-flicker {
+  0% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.12);
+  }
+  100% {
+    filter: brightness(0.95);
+  }
+}
+.anim-glow {
+  animation: obj-glow 2.6s ease-in-out infinite alternate;
+}
+@keyframes obj-glow {
+  from {
+    filter: brightness(0.95);
+  }
+  to {
+    filter: brightness(1.25) saturate(1.2);
+  }
+}
+/* контур предмета: невидим, при наведении — белое свечение, как выделение объекта в симуляторах */
+.spot {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 2.5px;
+  cursor: pointer;
+  pointer-events: all;
+  transition: stroke 0.2s;
+}
+
+/* вентилятор: размытый вращающийся диск лопастей */
+.fan-spin {
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(210, 205, 225, 0.32) 0 18deg, transparent 30deg 110deg, rgba(210, 205, 225, 0.28) 120deg 138deg, transparent 150deg 230deg, rgba(210, 205, 225, 0.3) 240deg 258deg, transparent 270deg);
+  filter: blur(3px);
+  animation: fan-spin 0.55s linear infinite;
+}
+@keyframes fan-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.lamp-glow {
+  background: radial-gradient(closest-side, rgba(255, 200, 120, 0.4), transparent);
+  mix-blend-mode: screen;
+  animation: lamp-glow 2.6s ease-in-out infinite alternate;
+}
+@keyframes lamp-glow {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.headlights {
+  clip-path: inset(0);
+}
+.headlights::after {
+  mix-blend-mode: screen;
+  content: '';
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  width: 45%;
+  left: -60%;
+  background: linear-gradient(90deg, transparent, rgba(255, 245, 210, 0.35), transparent);
+  transform: skewX(-18deg);
+  animation: headlights 11s ease-in-out infinite;
+}
+@keyframes headlights {
+  0%,
+  70% {
+    left: -60%;
+  }
+  85% {
+    left: 120%;
+  }
+  100% {
+    left: 120%;
+  }
+}
+
+/* ===== PS2: подсказки кнопок, чёрные полосы сверху и снизу ===== */
+.ps2-hints {
+  font-family: 'Comfortaa', 'Montserrat', Arial, sans-serif;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  color: #ddd;
+  text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000;
+}
+.ps2-top {
+  font-family: 'Comfortaa', 'Montserrat', Arial, sans-serif;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  background: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.85) 70%, transparent);
+  text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000;
+}
+/* название предмета в центре кругового меню — жёлтый заголовок на тёмном */
+.s2-pill.pie-title {
+  color: #e6e04a;
+  background: rgba(0, 0, 0, 0.75);
+  box-shadow: 0 0 0 1px #2a4a9a;
+}
+.ps2-bottom {
+  background: linear-gradient(0deg, #000 0%, rgba(0, 0, 0, 0.85) 60%, transparent);
+}
+
+/* серый «студийный» фон браузера карт памяти PS2 */
+.ps2-studio {
+  background: radial-gradient(90% 60% at 18% 22%, #d9d9d4 0%, #a9a9a4 35%, transparent 70%), linear-gradient(150deg, #bcbcb6 0%, #8c8c88 35%, #4a4a48 70%, #1e1e1e 100%);
+}
+.ps2-tag {
+  font-family: 'Comfortaa', 'Montserrat', Arial, sans-serif;
+  font-weight: 600;
+  font-size: 19px;
+  color: #7a7a7a;
+  text-shadow: -1px 0 #333, 1px 0 #333, 0 -1px #333, 0 1px #333;
+}
+/* карта памяти: тёмный корпус с вырезом и наклейкой, выбранная светится белым */
+.ps2-card {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  border-radius: 6px;
+  background: linear-gradient(#3a3a3a, #1c1c1c);
+  box-shadow: inset 0 2px 0 #5a5a5a, inset 0 -6px 0 #0c0c0c, 0 10px 14px rgba(0, 0, 0, 0.45);
+  transform: perspective(380px) rotateX(18deg);
+}
+.ps2-card::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 44px;
+  bottom: 14px;
+  border-radius: 3px;
+  background: linear-gradient(#2a2a2a, #151515);
+  box-shadow: inset 0 -1px 0 #4a4a4a;
+}
+.ps2-card.on::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 190px;
+  height: 150px;
+  transform: translate(-50%, -46%);
+  background: radial-gradient(closest-side, #fff 0%, rgba(255, 255, 255, 0.94) 18%, rgba(255, 255, 255, 0.53) 38%, rgba(255, 255, 255, 0.13) 62%, transparent);
+  mix-blend-mode: screen;
+  animation: card-pulse 2.4s ease-in-out infinite;
+}
+@keyframes card-pulse {
+  50% {
+    opacity: 0.75;
+  }
+}
+
+/* пылинки в свете телевизора медленно плавают */
+.dust {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(220, 225, 255, 0.85);
+  box-shadow: 0 0 3px rgba(200, 210, 255, 0.8);
+  animation: dust 8s ease-in-out infinite;
+}
+@keyframes dust {
+  0% { transform: translate(0, 0); opacity: 0; }
+  20% { opacity: 0.8; }
+  50% { transform: translate(14px, -22px); opacity: 0.5; }
+  80% { opacity: 0.7; }
+  100% { transform: translate(-6px, -44px); opacity: 0; }
+}
+/* крупный план предмета */
+.closeup-in {
+  animation: sheet-in 0.25s ease-out both;
+}
+
+@keyframes mic-rec {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 70, 70, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(255, 70, 70, 0);
+  }
+}
+
+/* загрузка комнаты: в правом нижнем углу крутится диск, как в играх PS */
+.load-disc {
+  position: absolute;
+  right: 18px;
+  bottom: calc(70px + env(safe-area-inset-bottom));
+  width: 148px;
+  height: 148px;
+  z-index: 15;
+  border-radius: 50%;
+  background: center / contain no-repeat; /* картинка диска — из Room3D */
+  box-shadow: 0 0 12px rgba(120, 160, 255, 0.5);
+  animation: load-disc 0.9s linear infinite;
+}
+/* подсказка на загрузке — слева от диска, в стиле подписей PS2 */
+.load-tip {
+  position: absolute;
+  left: 18px;
+  right: 180px;
+  bottom: calc(110px + env(safe-area-inset-bottom));
+  z-index: 15;
+  font-family: 'Comfortaa', 'Montserrat', Arial, sans-serif;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.35;
+  color: #bfd4ff;
+  text-shadow: 0 0 6px rgba(120, 170, 255, 0.4), 0 1px 2px #000;
+  animation: load-tip-in 0.6s ease-out;
+}
+@keyframes load-tip-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes load-disc {
+  to {
+    transform: rotate(360deg);
+  }
+}
