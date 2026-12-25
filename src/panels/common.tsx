@@ -37,7 +37,7 @@ export function AddLine({ placeholder, onAdd, extra }: { placeholder: string; on
       }}
     >
       <input className="ps-input min-w-0 flex-1" placeholder={placeholder} value={v} onChange={(e) => setV(e.target.value)} />
-      <MicButton onText={(s) => setV(append(s))} />
+      <MicButton onText={(s, was) => setV(append(s, was))} />
       {extra}
       <button type="submit" className="ps-btn !px-3 text-[18px]" aria-label={t('Добавить')}>
         ＋

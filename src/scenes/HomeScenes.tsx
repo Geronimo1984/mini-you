@@ -12,6 +12,7 @@ import { t } from '../lib/i18n'
 import { prefetchRooms } from '../lib/prefetch'
 import { MicButton } from '../ui/Dictate'
 import { HEROES, heroIdOf } from './rooms/heroes'
+import { baseOf, dropMine, isMine, useHeroThumb, useMine } from '../face/saved'
 import { barColor } from '../hud/Hud'
 import { needRows, type Stats } from '../lib/pet'
 import { placeOpen } from '../lib/game'
@@ -19,6 +20,7 @@ import { useStore } from '../lib/store'
 
 // комната кадра в 3D (three.js) грузится отдельным чанком; пока грузится — виден сам кадр
 const RoomScene = lazy(() => import('./RoomScene'))
+const PhotoHero = lazy(() => import('../face/PhotoHero'))
 const Food3D = lazy(() => import('./Food3D'))
 
 // стартовый вид 3D-комнаты шире кадра расстановки (как на референсе): зоны нажатия, заданные по кадру,
@@ -215,8 +217,8 @@ export function HomeScene({
         </div>
       )}
 
-      {/* переход ко сну: комната медленно гаснет */}
-      <div className={`pointer-events-none absolute inset-0 bg-black transition-opacity duration-[1400ms] ${dive ? 'opacity-100' : 'opacity-0'}`} />
+      {/* переход ко сну: комната медленно гаснет — на всё окно: комната нарисована шире кадра */}
+      <div className={`pointer-events-none fixed inset-0 bg-black transition-opacity duration-[1400ms] ${dive ? 'opacity-100' : 'opacity-0'}`} />
 
       {/* зоны нажатия по местам предметов в кадре; во время подлёта — одна общая «назад» */}
       {focus ? (
@@ -301,16 +303,19 @@ export function TalkScene({ line, talk, mood, back }: { line: string; talk: () =
 // выбор героя — как экран «SELECT CHARACTER» игр PS2: стена портретов в перспективе, табличка выбранного сверху,
 // подсказки кнопок снизу; герои — люди Rocketbox (rooms/heroes.ts), пол мини-себя — по выбранному герою
 const HERO_KIND: Record<string, string> = { Female: 'Девушка', Male: 'Парень', Business: 'Офис', Sports: 'Спорт', Delivery: 'Курьер', Police: 'Полиция' }
-const heroLabel = (id: string) => `${t(HERO_KIND[id.split('_')[0]] ?? id)} ${id.slice(-2)}`
+const heroLabel = (id: string) => isMine(id) ? t('Это ты') : `${t(HERO_KIND[id.split('_')[0]] ?? id)} ${id.slice(-2)}`
 const thumb = (id: string) => `${import.meta.env.BASE_URL}models/rocketbox/${id}/thumb.jpg`
+/** Портрет в сетке: обычный или свой. */
+const cellOf = (on: boolean) => `aspect-[4/5] overflow-hidden rounded-[3px] border-2 ${on ? 'border-white shadow-[0_0_10px_#6ab0ff]' : 'border-[#2a3a6a]'}`
 
 /** Табличка выбранного героя: портрет на зелёной сетке и имя — правый низ экрана (расстановка хозяйки в превью). */
 function HeroPlate({ id }: { id: string }) {
+  const face = useHeroThumb(id)
   return (
     <div data-ui="plate" className="fixed z-20 flex flex-col gap-1.5" style={{ right: 'max(12px, 5vw)', bottom: 'calc(72px + env(safe-area-inset-bottom))' }}>
       <div className="text-[22px] font-bold italic tracking-wide text-white [text-shadow:0_0_6px_#3a6ad8,2px_2px_0_#0c1430]">{t('ВЫБОР ГЕРОЯ')}</div>
       <div className="flex items-center gap-2 rounded-xl border-2 border-[#9fb4e0] bg-[#0c1a14] p-1.5 pr-4 shadow-[inset_0_0_14px_#000] [background-image:linear-gradient(#1f5a3a_1px,transparent_1px),linear-gradient(90deg,#1f5a3a_1px,transparent_1px)] [background-size:8px_8px]">
-        <img src={thumb(id)} alt="" className="h-12 w-12 rounded object-cover" />
+        <img src={face} alt="" className="h-12 w-12 rounded object-cover" />
         <span className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#6ab0ff] text-[12px] text-[#6ab0ff]">1</span>
         <span className="text-[17px] font-bold italic text-white [text-shadow:0_0_4px_#6ab0ff]">{heroLabel(id)}</span>
       </div>
@@ -318,17 +323,26 @@ function HeroPlate({ id }: { id: string }) {
   )
 }
 
-/** Стена портретов 6 × 3; выбранный — в светящейся рамке. */
-function HeroWall({ look, onChange }: { look: Look; onChange: (l: Look) => void }) {
+/** Стена портретов 6 × 3; выбранный — в светящейся рамке. Сверху — создание по фото и свои герои. */
+function HeroWall({ look, onChange, onPhoto }: { look: Look; onChange: (l: Look) => void; onPhoto: () => void }) {
   const cur = heroIdOf(look.hero)
+  const mine = useMine().slice(0, 3)
   return (
     <div className="py-1">
       <div className="grid grid-cols-6 gap-[3px] rounded-lg border-2 border-[#c8d4f0] bg-[#101830] p-[4px] shadow-[0_6px_18px_#000a]">
+        <button className="ps-btn on !rounded-[3px] !px-2 !text-[14px] leading-tight" style={{ gridColumn: `span ${6 - mine.length}` }} onClick={() => (sfx.select(), onPhoto())}>
+          {t('Создать себя по фото')}
+        </button>
+        {mine.map((m) => (
+          <button key={m.id} aria-label={heroLabel(m.id)} className={cellOf(m.id === cur)} onClick={() => (sfx.move(), onChange({ ...look, hero: m.id, gender: HEROES[baseOf(m.id)].sex }))}>
+            <img src={m.thumb} alt="" className={`h-full w-full object-cover ${m.id === cur ? '' : 'opacity-80'}`} />
+          </button>
+        ))}
         {Object.keys(HEROES).map((id) => (
           <button
             key={id}
             aria-label={heroLabel(id)}
-            className={`aspect-[4/5] overflow-hidden rounded-[3px] border-2 ${id === cur ? 'border-white shadow-[0_0_10px_#6ab0ff]' : 'border-[#2a3a6a]'}`}
+            className={cellOf(id === cur)}
             onClick={() => (sfx.move(), onChange({ ...look, hero: id, gender: HEROES[id].sex }))}
           >
             <img src={thumb(id)} alt="" className={`h-full w-full object-cover ${id === cur ? '' : 'opacity-80'}`} />
@@ -342,30 +356,42 @@ function HeroWall({ look, onChange }: { look: Look; onChange: (l: Look) => void 
 /** Создание мини-себя: объёмная комната скейтера (rooms/create.ts) и окно в общем стиле приложения. */
 export function CreateScene({ look, onChange, onDone, onCancel }: { look: Look; onChange: (l: Look) => void; onDone: () => void; onCancel?: () => void }) {
   const ready = look.name.trim().length > 0
+  const [photo, setPhoto] = useState(false) // открыто создание по фото
+  const mine = useMine()
+  const hero = heroIdOf(look.hero)
+  const was = useRef(hero) // кто стоял до правки: при «Назад» он вернётся — его не убираем
+  // хранятся три своих героя: лишние пробы убираются, когда выбор закончен
+  const tidy = () => void dropMine(mine.map((m) => m.id).filter((id, i) => i > 2 && id !== hero && id !== was.current)).catch(() => undefined)
   return (
     <Stage
       id="create"
       ui={
         <>
-          <HeroPlate id={heroIdOf(look.hero)} />
+          {!photo && <HeroPlate id={hero} />}
           {/* окно выбора — справа вверху, герой стоит под ним в полный рост (расстановка хозяйки в превью); окно целиком
               развёрнуто вглубь, как стена портретов в играх PS2, края скруглены по ней */}
           <div className="fixed z-20 [perspective:620px]" style={{ top: 'calc(30px + env(safe-area-inset-top))', right: 'max(12px, 6vw)' }}>
             <div data-ui="panel" className="ps-panel sheet-in w-[min(88vw,368px)] !rounded-2xl [transform:rotateY(-10deg)_rotateX(4deg)]">
+              {photo ? (
+                <Suspense fallback={<div className="p-4 text-center text-[14px]">{t('Загрузка…')}</div>}>
+                  <PhotoHero look={look} onHero={(id) => onChange({ ...look, hero: id, gender: HEROES[baseOf(id)].sex })} />
+                </Suspense>
+              ) : (
               <div className="flex flex-col gap-1 p-2">
                 <div className="flex gap-2">
                   <input className="ps-input min-w-0 flex-1 rounded-lg px-3 py-2 text-[17px]" placeholder={t('ТВОЁ ИМЯ')} maxLength={14} value={look.name} onChange={(e) => onChange({ ...look, name: e.target.value })} />
                   <MicButton onText={(s) => onChange({ ...look, name: s.slice(0, 14) })} />
                 </div>
-                <HeroWall look={look} onChange={onChange} />
+                <HeroWall look={look} onChange={onChange} onPhoto={() => setPhoto(true)} />
               </div>
+              )}
             </div>
           </div>
           {/* кнопки — в нижней полосе, как в комнатах; без имени «Готово» не срабатывает */}
           <Bar
-            items={[
-              ['x', <span className={ready ? '' : 'opacity-40'}>{t('Готово')}</span>, () => ready && (sfx.sticker(), onDone())],
-              ...(onCancel ? [['o', t('Назад'), () => (sfx.back(), onCancel())] as [PadKey, string, () => void]] : []),
+            items={photo ? [['o', t('К героям'), () => (sfx.back(), setPhoto(false))]] : [
+              ['x', <span className={ready ? '' : 'opacity-40'}>{t('Готово')}</span>, () => ready && (sfx.sticker(), tidy(), onDone())],
+              ...(onCancel ? [['o', t('Назад'), () => (sfx.back(), tidy(), onCancel())] as [PadKey, string, () => void]] : []),
             ]}
           />
         </>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Boot } from './hud/Boot'
 import { DialogBox, Needs, Sheet, TopBar } from './hud/Hud'
+import { fortuneOf } from './lib/fortune'
 import { isMuted, setMuted, sfx } from './hud/sfx'
 import { addDays, dayKey } from './lib/date'
 import { gx } from './lib/gender'
@@ -23,6 +24,7 @@ import { Icon } from './ui/icons'
 import { lang, setLang, t } from './lib/i18n'
 import { setEditing as setHeroEditing, setGear, setHero } from './scenes/rooms/heroBus'
 import { heroIdOf } from './scenes/rooms/heroes'
+import { useHeroThumb } from './face/saved'
 import { roomBus, roomKey } from './scenes/rooms/roomBus'
 import { SCENES, sceneOn } from './scenes/catalog'
 
@@ -55,11 +57,13 @@ export default function App() {
   const [gameStart, setGameStart] = useState<GameId | undefined>() // мини-игра, открытая автоматом в комнате
   const [chapter, setChapter] = useState<number | null>(null) // новая глава сюжета
   const [buyAsk, setBuyAsk] = useState<string | null>(null) // место под вещь в игровой: «купить?» — потом анимация покупки
+  const [fortune, setFortune] = useState(false) // предсказание гадалки из дальнего зала
   useEffect(() => {
     const on = () => (setGameStart(undefined), setPanel('games')) // PolyStation в комнате трофеев
     // автомат в комнате мини-себя — сразу своя игра
     const onDecor = (e: Event) => {
       const g = decorOf((e as CustomEvent<string>).detail)?.game
+      if ((e as CustomEvent<string>).detail === 'arcFortune') setTimeout(() => setFortune(true), 1300) // пока звучит её мелодия
       if (g) setTimeout(() => (setGameStart(g), setPanel('games')), 450) // сначала — огни и мелодия автомата
     }
     const onShop = () => setPanel('shop') // место под вещь в игровой, кнопка «Вещи для комнаты»
@@ -88,6 +92,7 @@ export default function App() {
   const shown = !state.look || editing ? draft : state.look
   const heroId = heroIdOf(shown.hero)
   useEffect(() => setHero(heroId), [heroId])
+  const heroFace = useHeroThumb(heroIdOf(state.look?.hero))
   const heroGear = (shown.gear ?? []).join('|')
   useEffect(() => setGear(heroGear ? heroGear.split('|') : []), [heroGear]) // надетые аксессуары (шапка, очки…)
   const creating = !state.look || editing
@@ -446,7 +451,7 @@ export default function App() {
                     setProfile(true)
                   }}
                 >
-                  <Needs stats={stats} name={name} stage={g(STAGE_NAME[stage])} days={days} track={state.settings.track} face={`${import.meta.env.BASE_URL}models/rocketbox/${heroIdOf(state.look?.hero)}/thumb.jpg`} onPick={pickNeed} />
+                  <Needs stats={stats} name={name} stage={g(STAGE_NAME[stage])} days={days} track={state.settings.track} face={heroFace} onPick={pickNeed} />
                 </div>
               </>
             }
@@ -523,6 +528,18 @@ export default function App() {
           </div>
         )
       })()}
+      {fortune && (
+        <div className="fixed inset-x-0 z-[61] flex justify-center px-4" style={{ bottom: 'calc(140px + env(safe-area-inset-bottom))' }}>
+          <div className="ps-panel sheet-in w-[min(88vw,340px)] px-5 py-4 text-center">
+            <div className="text-[13px] tracking-wide text-[#c8a6ff]">{t('Гадалка говорит')}</div>
+            <div className="pt-2 text-[16px] leading-snug">{t(fortuneOf(today))}</div>
+            <div className="pt-2 text-[12px] text-[#9aa6c8]">{t('Новое предсказание — завтра')}</div>
+            <button className="ps-btn mt-3 text-[14px]" onClick={() => (sfx.back(), setFortune(false))}>
+              {t('Спасибо')}
+            </button>
+          </div>
+        </div>
+      )}
       {panel === 'shop' && <ShopSheet onClose={() => setPanel(null)} onPlay={scene === 'play' ? undefined : () => (setPanel(null), go('play'))} />}
       {chapter !== null && <ChapterCard n={chapter} gender={look.gender} onClose={() => setChapter(null)} />}
       {sleepAsk && <SleepAsk gender={look.gender} onPick={logSleep} onSkip={() => setSleepAsk(false)} />}
@@ -642,6 +659,7 @@ export default function App() {
             <p className="text-[13px] text-[#b8c8ff]">
               {t('Трофеев:')} {Object.keys(state.stickers).length}/{STICKERS.length}{t('. Все данные хранятся только на этом устройстве.')}
             </p>
+            <p className="text-[12px] text-[#b8c8ff]">{t('Герой по фото: разметка лица — MediaPipe (Google, Apache 2.0), люди — Microsoft Rocketbox (MIT), длинная причёска — «Long reddish hair for game», CarlosTorresVFX (CC BY 4.0, изменена).')}</p>
           </div>
         </Sheet>
       )}

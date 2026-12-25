@@ -16,6 +16,7 @@ export function setDecor(ids: string[], name: string, place: Record<string, Plac
 export const PLAY_ZONES: { id: string; title: string; lvl: number }[] = [
   { id: 'atrium', title: 'Атриум', lvl: 1 },
   { id: 'hall', title: 'Зал автоматов', lvl: 1 },
+  { id: 'arc', title: 'Дальний зал', lvl: 1 }, // глубина того же коридора
   { id: 'lounge', title: 'Лаунж', lvl: 2 },
   { id: 'food', title: 'Фудкорт', lvl: 3 },
   { id: 'up', title: 'Второй этаж', lvl: 99 }, // скоро

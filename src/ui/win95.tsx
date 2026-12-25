@@ -122,7 +122,7 @@ export function AddRow({ placeholder, onAdd, extra }: { placeholder: string; onA
       }}
     >
       <input className="field min-w-0 flex-1" value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} />
-      <MicButton kind="win95" onText={(s) => setText(append(s))} />
+      <MicButton kind="win95" onText={(s, was) => setText(append(s, was))} />
       {extra}
       <button type="submit" className="btn shrink-0">
         <Icon name="plus" size={18} />

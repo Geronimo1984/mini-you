@@ -16,7 +16,7 @@ export function qualityWatch() {
       return false
     }
     if (since < 0) since = t
-    slow = slow * 0.95 + dt * 0.05
+    slow = slow * 0.95 + Math.min(dt, 0.06) * 0.05 // одна заминка при загрузке — не повод мылить картинку до перезапуска
     if (slow > 0.045 && QUALITY.level < SCALE.length - 1 && t - since > 1.5) {
       QUALITY.level++
       since = t

@@ -1131,7 +1131,17 @@ function buildHabits(scene: THREE.Scene, ctx: RoomCtx) {
     leanW += ((side ? 0 : 1) - leanW) * k
   }
   // «Назад» листа привычек у стороны — к общему виду (комната слушает, пока она открыта: обработчик один на модуль)
-  backToRoom = () => live.back?.()
+  backToRoom = () => window.dispatchEvent(new Event('room-unfocus'))
+  // предмет крупным планом: «Назад» сначала закрывает его, и только потом — к общему виду
+  let near = false
+  const onNear = (e: Event) => (near = !!(e as CustomEvent).detail)
+  // «Вредные / Полезные привычки» в меню предмета — перелёт к той стороне (после того, как меню закроется)
+  const onGoSide = (e: Event) => {
+    const to = (e as CustomEvent<{ go?: string }>).detail?.go
+    if (to === 'habits' || to === 'bad') setTimeout(() => go(to === 'bad' ? 'bad' : 'good'))
+  }
+  window.addEventListener('room-focus', onNear)
+  window.addEventListener('room-action', onGoSide)
   const live: RoomLive = {
     ready: loadsIdle(), // готово, когда загрузчик полсекунды стоит без дела (модели грузятся цепочками)
     tick: (t) => {
@@ -1161,8 +1171,13 @@ function buildHabits(scene: THREE.Scene, ctx: RoomCtx) {
       }
       return !!(a?.tap?.(hit) || b?.tap?.(hit))
     },
+    dispose: () => {
+      window.removeEventListener('room-focus', onNear)
+      window.removeEventListener('room-action', onGoSide)
+    },
     back: () => {
       if (a?.back?.()) return true
+      if (near) return false
       if (side) {
         go(null)
         return true

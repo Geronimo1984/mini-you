@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { takeRenderer } from './gl'
+import { dropModels, releaseUploaded } from './models'
 import { sfx } from '../../hud/sfx'
 import { t } from '../../lib/i18n'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
@@ -10,7 +11,7 @@ import { QUALITY, qualityWatch, SCALE } from './quality'
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
-import { loadsIdle, type RoomAction, type RoomCtx, type RoomDef } from './kit'
+import { loadsIdle, type RoomAction, type RoomCtx, type RoomDef, warmBus } from './kit'
 
 // кривая Безье любой степени: гладкая от начала до конца, опорные точки только тянут её к себе
 class Bezier3 extends THREE.Curve<THREE.Vector3> {
@@ -56,10 +57,18 @@ export default function Room3D({ room, showKey }: { room: RoomDef; showKey: stri
   const retarget = useRef<((r: RoomDef) => void) | null>(null)
   const key = room.group ?? room
   useEffect(() => retarget.current?.(room), [room])
+  // под каким именем комната объявлена показанной. Имя может смениться и без пересборки сцены (полезные и вредные
+  // привычки — одна комната): объявляем заново, иначе экран считал её непоказанной, и все плашки пропадали
+  const announced = useRef<string | null>(null)
+  const keyNow = useRef(showKey)
+  keyNow.current = showKey
+  useEffect(() => {
+    if (announced.current && announced.current !== showKey) setShown((announced.current = showKey))
+  }, [showKey])
 
   useEffect(() => {
     let cur = room // текущий вид комнаты
-    const gl = takeRenderer(ref.current!) // общий движок: шейдеры не пересобираются при каждом входе
+    const gl = takeRenderer(ref.current!, room.lean) // общий движок: шейдеры не пересобираются при каждом входе
     const renderer = gl.renderer
     const canvas = renderer.domElement
     renderer.setPixelRatio(1)
@@ -322,15 +331,126 @@ export default function Room3D({ room, showKey }: { room: RoomDef; showKey: stri
     tip.textContent = t(LOAD_TIPS[Math.floor(Math.random() * LOAD_TIPS.length)])
     canvas.parentElement?.appendChild(tip)
     let shown = false
+    let preparing = false
+    // подготовка к показу, пока крутится диск: шейдеры собираются в фоне все разом, картинки уходят в видеокарту
+    // порциями; без этого первый вход в торговый центр замирал на 5–9 с (24.12.2026)
+    const prepare = async () => {
+      await live?.prepare?.()
+      if (shown) return // из комнаты уже вышли: движок занят следующей
+      thinShadows() // от числа теней зависят шейдеры — решаем до их сборки
+      // цель — та же, что при отрисовке: для экрана собрался бы другой вариант каждого шейдера, и работа шла дважды
+      renderer.setRenderTarget(composer.renderTarget1)
+      const compiled = renderer.compileAsync(scene, camera)
+      renderer.setRenderTarget(null)
+      const maps = new Set<THREE.Texture>()
+      scene.traverseVisible((o) => { // скрытое (дальние залы) — когда до него дойдут: всё сразу — под 2 ГБ памяти
+        const m = (o as THREE.Mesh).material
+        for (const x of Array.isArray(m) ? m : m ? [m] : [])
+          for (const v of Object.values(x)) if ((v as THREE.Texture)?.isTexture && (v as THREE.Texture).image && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) maps.add(v as THREE.Texture)
+      })
+      let from = performance.now()
+      for (const m of maps) {
+        renderer.initTexture(m)
+        if (performance.now() - from < 12) continue
+        await new Promise((r) => setTimeout(r))
+        if (shown) return // из комнаты уже вышли
+        from = performance.now()
+      }
+      await compiled
+      if (shown) return
+      // первое обращение к шейдеру ещё ждёт его доводки (~0,1 с на каждый) — тоже по одному и до показа
+      for (const pr of [...(renderer.info.programs ?? [])] as unknown as { getUniforms: () => void; getAttributes: () => void }[]) {
+        from = performance.now()
+        pr.getUniforms()
+        pr.getAttributes()
+        if (performance.now() - from > 4) await new Promise((r) => setTimeout(r))
+        if (shown) return
+      }
+      if (shown) return
+      renderer.shadowMap.needsUpdate = true
+      composer.render() // самый первый кадр долгий (до 2 с в торговом центре) — рисуем его под диском загрузки
+      // и дожидаемся видеокарты: команды уходят ей мгновенно, а рисует она позже — комната замирала уже на экране (до 4 с)
+      const g2 = renderer.getContext() as WebGL2RenderingContext
+      const sync = g2.fenceSync(g2.SYNC_GPU_COMMANDS_COMPLETE, 0)
+      for (let i = 0; sync && i < 300 && !shown; i++) {
+        const st = g2.clientWaitSync(sync, g2.SYNC_FLUSH_COMMANDS_BIT, 0)
+        if (st === g2.ALREADY_SIGNALED || st === g2.CONDITION_SATISFIED || st === g2.WAIT_FAILED) break
+        await new Promise((r) => setTimeout(r, 25))
+      }
+      if (sync) g2.deleteSync(sync)
+    }
+    // ---------- подготовка вещей, которых ещё не видно (соседние залы, купленное): за кадр — одна картинка или пара сеток ----------
+    const WARM = 5 // слой, который видит только камера подготовки
+    const warmCam = new THREE.PerspectiveCamera()
+    warmCam.layers.set(WARM)
+    const warmQ: { m: THREE.Mesh; done?: () => void }[] = []
+    const warmSeen = new Set<THREE.Texture>()
+    const enqueue = (o: THREE.Object3D, done?: () => void) => {
+      const list: THREE.Mesh[] = []
+      o.traverse((x) => void ((x as THREE.Mesh).isMesh && list.push(x as THREE.Mesh)))
+      if (!list.length) return done?.()
+      list.forEach((m, i) => warmQ.push({ m, done: i === list.length - 1 ? done : undefined }))
+    }
+    const warmStep = () => {
+      if (!warmQ.length) return
+      for (const { m } of warmQ.slice(0, 2))
+        for (const x of Array.isArray(m.material) ? m.material : [m.material])
+          for (const v of Object.values(x)) {
+            const tx = v as (THREE.Texture & { isRenderTargetTexture?: boolean }) | null
+            if (!tx?.isTexture || !tx.image || tx.isRenderTargetTexture || warmSeen.has(tx)) continue
+            warmSeen.add(tx)
+            return renderer.initTexture(tx)
+          }
+      const batch = warmQ.splice(0, 2)
+      // свет — ровно тот, что горит сейчас: при другом числе ламп собирались бы другие шейдеры
+      const lights: THREE.Object3D[] = []
+      scene.traverseVisible((o) => void ((o as THREE.Light).isLight && (o.layers.enable(WARM), lights.push(o))))
+      const undo: (() => void)[] = []
+      for (const { m } of batch) {
+        const culled = m.frustumCulled
+        m.frustumCulled = false
+        m.layers.enable(WARM)
+        undo.push(() => ((m.frustumCulled = culled), m.layers.disable(WARM)))
+        let top: THREE.Object3D = m
+        for (let o: THREE.Object3D | null = m; o; o = o.parent) {
+          top = o
+          const p = o
+          if (!p.visible) (p.visible = true), undo.push(() => (p.visible = false))
+        }
+        if (top !== scene) scene.add(top), undo.push(() => scene.remove(top)) // купленное: в комнате его ещё нет
+      }
+      const { needsUpdate, autoUpdate } = renderer.shadowMap
+      renderer.shadowMap.needsUpdate = renderer.shadowMap.autoUpdate = false
+      renderer.setRenderTarget(composer.renderTarget1)
+      renderer.render(scene, warmCam)
+      renderer.setRenderTarget(null)
+      Object.assign(renderer.shadowMap, { needsUpdate, autoUpdate })
+      undo.reverse().forEach((f) => f())
+      lights.forEach((l) => l.layers.disable(WARM))
+      batch.forEach((b) => b.done?.())
+    }
+    const warmRun = async (o: THREE.Object3D) => {
+      renderer.setRenderTarget(composer.renderTarget1) // та же цель, что при отрисовке, — тот же вариант шейдера
+      const compiled = renderer.compileAsync(o, camera, scene)
+      renderer.setRenderTarget(null)
+      await compiled
+      await new Promise<void>((r) => enqueue(o, r))
+    }
     const show = () => {
+      if (shown || preparing) return
+      preparing = true
+      void Promise.race([prepare().catch(() => {}), new Promise((r) => setTimeout(r, 20000))]).then(reveal)
+    }
+    const reveal = () => {
       if (shown) return
       shown = true
       disc.remove()
       tip.remove()
-      renderer.compile(scene, camera) // шейдеры — до показа, чтобы первый кадр не дёрнулся
       canvas.style.transition = 'opacity 0.35s'
       canvas.style.opacity = '1'
-      setShown(showKey) // экран поверх комнаты (подписи, кнопки) — только теперь
+      warmBus.run = warmRun
+      live?.later?.().forEach((o) => enqueue(o))
+      setShown((announced.current = keyNow.current)) // экран поверх комнаты (подписи, кнопки) — только теперь
     }
     // комната видна, когда догрузилась целиком: своё ready комнаты или — по умолчанию — пока не загрузятся все её
     // модели и текстуры (иначе детали появлялись по одной), а пока — крутится диск; 12 с — только на случай
@@ -479,6 +599,7 @@ export default function Room3D({ room, showKey }: { room: RoomDef; showKey: stri
     }
     const watch = qualityWatch()
     let lift = 0 // на сколько px поднят кадр над нижним листом (sheetLift)
+    let leanAt = 0
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick)
       const t = now / 1000
@@ -616,6 +737,7 @@ export default function Room3D({ room, showKey }: { room: RoomDef; showKey: stri
         }
       }
       live?.tick?.(t)
+      if (room.lean && shown && now - leanAt > 1000) (leanAt = now), releaseUploaded(renderer)
       // кадр над нижним листом: картинка поднимается на половину закрытой им высоты (плавно, вслед за листом)
       if (room.sheetLift) {
         const sheet = document.querySelector('.sheet-in') as HTMLElement | null
@@ -626,8 +748,10 @@ export default function Room3D({ room, showKey }: { room: RoomDef; showKey: stri
         if (lift > 0.5) camera.setViewOffset(W, H, 0, lift, W, H)
         else if (camera.view?.enabled) camera.clearViewOffset()
       }
+      if (!shown) return // комнаты ещё не видно: недогруженную не рисуем — под неё собирались лишние шейдеры
       grade.uniforms.uTime.value = t % 10
       if (++frames % (QUALITY.level >= 3 ? 8 : 3) === 1) renderer.shadowMap.needsUpdate = true // парящие предметы двигаются медленно — тени успевают
+      warmStep()
       composer.render()
     }
     // другой вид той же комнаты: новые точка и угол обзора — камера перелетает туда по комнате, сцена та же
@@ -651,7 +775,8 @@ export default function Room3D({ room, showKey }: { room: RoomDef; showKey: stri
     }
     raf = requestAnimationFrame(tick)
     return () => {
-      if (roomBus.shown === showKey) setShown(null)
+      if (roomBus.shown === announced.current) setShown(null)
+      announced.current = null
       window.removeEventListener('room-squeeze', onSqueeze)
       cancelAnimationFrame(raf)
       clearTimeout(thinLater)
@@ -670,9 +795,12 @@ export default function Room3D({ room, showKey }: { room: RoomDef; showKey: stri
       disc.remove()
       tip.remove()
       retarget.current = null
+      if (warmBus.run === warmRun) warmBus.run = null
+      warmQ.splice(0).forEach((q) => q.done?.())
       live?.dispose?.()
       window.dispatchEvent(new CustomEvent('room-focus', { detail: null }))
       gl.release(scene, composer)
+      if (room.lean) dropModels()
     }
     }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
 

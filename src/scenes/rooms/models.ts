@@ -9,6 +9,42 @@ import { tracked } from './kit'
 export const PILL_BOTTLES = ['kitchen/pill_rx.glb', 'kitchen/pill_bottle.glb', 'kitchen/pill_pain.glb']
 
 const cache = new Map<string, Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>>()
+const loaded = new Map<string, THREE.Texture[]>() // картинки загруженных моделей — отпустить, когда уйдут на видеокарту
+
+/**
+ * Картинки моделей, которые уже на видеокарте, из обычной памяти убираем: в торговом центре их копии занимали
+ * ~400 МБ (25.12.2026). Модель при этом уходит из запаса: понадобится ещё раз (мини-игра, новый вход) — прочтётся с диска.
+ * Копии модели, уже стоящие в комнате, берут те же текстуры — им картинка больше не нужна.
+ */
+export function releaseUploaded(renderer: THREE.WebGLRenderer) {
+  const up = (t: THREE.Texture) => {
+    const p = renderer.properties.get(t) as { __webglTexture?: unknown; __version?: number }
+    return !!p.__webglTexture && p.__version === t.version
+  }
+  for (const [path, maps] of loaded) {
+    if (!maps.every(up)) continue // хоть одна ещё не ушла (вещь не показывали) — модель остаётся целой
+    loaded.delete(path)
+    cache.delete(path)
+    for (const t of maps) if (t.source.data instanceof ImageBitmap) t.source.data.close()
+  }
+}
+
+/** Из тяжёлой комнаты вышли: оставшиеся в запасе модели (некупленные вещи, сетки) тоже отпускаем. */
+export function dropModels() {
+  for (const maps of loaded.values()) for (const t of maps) if (t.source.data instanceof ImageBitmap) t.source.data.close()
+  cache.clear()
+  loaded.clear()
+}
+
+/** Все картинки модели (у материалов — цвет, рельеф, свечение…). */
+function texturesOf(root: THREE.Object3D) {
+  const out = new Set<THREE.Texture>()
+  root.traverse((o) => {
+    const m = (o as THREE.Mesh).material
+    for (const x of Array.isArray(m) ? m : m ? [m] : []) for (const v of Object.values(x)) if ((v as THREE.Texture | null)?.isTexture) out.add(v as THREE.Texture)
+  })
+  return [...out]
+}
 
 /**
  * Модель из public/models, вписанная в размер: по высоте h (или, если задано fit, — по самой длинной стороне),
@@ -30,6 +66,7 @@ export async function realModelAnim(path: string, h: number, fit: 'h' | 'max' = 
       ),
     )
   const src = await cache.get(path)!
+  if (cache.has(path) && !loaded.has(path)) loaded.set(path, texturesOf(src.scene))
   // у части моделей сетка со скелетом — обычная копия теряет кости, и модель пропадает
   const { clone } = await import('three/examples/jsm/utils/SkeletonUtils.js')
   const g = clone(src.scene) as THREE.Group

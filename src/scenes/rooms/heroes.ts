@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { baseOf, isMine, wearMine } from '../../face/saved'
 import { tracked } from './kit'
 
 // Герои мини-себя — люди из Microsoft Rocketbox (MIT, github.com/microsoft/Microsoft-Rocketbox): FBX со скелетом Bip01
@@ -42,8 +43,8 @@ export const HEROES: Record<string, Hero> = {
 // герои пола по порядку: первый стоит по умолчанию
 const heroesOf = (sex: 'f' | 'm') => Object.keys(HEROES).filter((id) => HEROES[id].sex === sex)
 
-/** Сохранённый герой как есть; из старых данных «girl» и пусто — первая девушка, «boy», «leon», «jesse» — первый парень. */
-export const heroIdOf = (hero: string | undefined) => (hero && HEROES[hero] ? hero : heroesOf(!hero || hero === 'girl' ? 'f' : 'm')[0])
+/** Сохранённый герой как есть (и свой, по фото — face/saved.ts); из старых данных «girl» и пусто — первая девушка, «boy», «leon», «jesse» — первый парень. */
+export const heroIdOf = (hero: string | undefined) => (hero && HEROES[baseOf(hero)] ? hero : heroesOf(!hero || hero === 'girl' ? 'f' : 'm')[0])
 
 const DIR = `${import.meta.env.BASE_URL}models/rocketbox/`
 const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
@@ -71,8 +72,8 @@ export function prefetchHeroes() {
     .catch(() => undefined)
 }
 
-/** Модель героя: группа (рост h, низ в нуле, центр по x/z в нуле); update(dt) — каждый кадр. */
-export async function loadHero(id: string, h: number) {
+/** Модель обычного героя с диска, в сантиметрах автора; материалы — уже наши. */
+export async function loadRaw(id: string) {
   const mgr = new THREE.LoadingManager()
   // FBX ссылается на .tga с диска автора — берём webp рядом с моделью; нормали и блики не нужны (матовый PBR) — вместо
   // них пиксель, их файлов в игре нет
@@ -85,8 +86,7 @@ export async function loadHero(id: string, h: number) {
   // FBXLoader отдаёт модель раньше её текстур — ждём и их (onLoad менеджера), иначе герой на миг чёрный
   const texDone = new Promise<void>((res) => (mgr.onLoad = res))
   const { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js')
-  const pool = poolOf(id)
-  const [m, firstClip] = await tracked(Promise.all([new FBXLoader(mgr).loadAsync(`${DIR}${id}/${id}.fbx`), clipOf(HEROES[id].anim), texDone]))
+  const [m] = await Promise.all([new FBXLoader(mgr).loadAsync(`${DIR}${id}/${id}.fbx`), texDone])
   m.traverse((o) => {
     const mm = o as THREE.Mesh
     if (!mm.isMesh) return
@@ -97,10 +97,19 @@ export async function loadHero(id: string, h: number) {
     const toStd = (old: THREE.Material) => {
       const p = old as THREE.MeshPhongMaterial
       const cut = /opacity/i.test(p.name)
-      return new THREE.MeshStandardMaterial({ map: p.map ?? null, color: p.map ? 0xffffff : p.color, roughness: 0.8, metalness: 0, transparent: cut, alphaTest: cut ? 0.12 : 0, side: cut ? THREE.DoubleSide : THREE.FrontSide })
+      return new THREE.MeshStandardMaterial({ name: p.name, map: p.map ?? null, color: p.map ? 0xffffff : p.color, roughness: 0.8, metalness: 0, transparent: cut, alphaTest: cut ? 0.12 : 0, side: cut ? THREE.DoubleSide : THREE.FrontSide })
     }
     mm.material = Array.isArray(mm.material) ? mm.material.map(toStd) : toStd(mm.material)
   })
+  return m
+}
+
+/** Модель героя: группа (рост h, низ в нуле, центр по x/z в нуле); update(dt) — каждый кадр. */
+export async function loadHero(hero: string, h: number) {
+  const id = baseOf(hero)
+  const pool = poolOf(id)
+  const model = loadRaw(id).then(async (raw) => (isMine(hero) && (await wearMine(raw, hero)), raw))
+  const [m, firstClip] = await tracked(Promise.all([model, clipOf(HEROES[id].anim)]))
   // рост — по позе покоя (A-поза), до анимации: в движении рамка другая
   m.updateMatrixWorld(true)
   const b = new THREE.Box3().setFromObject(m, true)

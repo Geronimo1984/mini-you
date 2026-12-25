@@ -131,6 +131,30 @@ function mergeStatic(scene: THREE.Scene, zoneAt: (p: THREE.Vector3) => string) {
 /** Непрозрачность «стекла» моделей, где 0,4 — слишком прозрачно (столик-гриб). */
 const SOLID: Record<string, number> = { mushtable: 0.6 }
 
+/** Служебные картинки материалов (рельеф, блеск, тени в складках) — не крупнее 256: в торговом центре их сотни, вместе
+ *  с цветными они занимали 600 МБ видеопамяти и столько же обычной. Цветные не трогаем. */
+async function shrinkDetailMaps(scene: THREE.Object3D) {
+  const color = new Set<THREE.Source>()
+  const detail = new Map<THREE.Source, THREE.Texture[]>()
+  scene.traverse((o) => {
+    const m = (o as THREE.Mesh).material
+    for (const x of (Array.isArray(m) ? m : m ? [m] : []) as THREE.MeshStandardMaterial[]) {
+      for (const t of [x.map, x.emissiveMap, x.alphaMap]) if (t) color.add(t.source)
+      for (const t of [x.normalMap, x.roughnessMap, x.metalnessMap, x.aoMap]) if (t) detail.set(t.source, [...(detail.get(t.source) ?? []), t])
+    }
+  })
+  await Promise.all(
+    [...detail].map(async ([src, textures]) => {
+      const img = src.data as HTMLImageElement | ImageBitmap | null
+      if (color.has(src) || !img || !('width' in img) || Math.max(img.width, img.height) <= 256) return
+      const k = 256 / Math.max(img.width, img.height)
+      src.data = await createImageBitmap(img, { resizeWidth: Math.round(img.width * k), resizeHeight: Math.round(img.height * k), resizeQuality: 'medium', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+      if (img instanceof ImageBitmap) img.close() // большая больше не нужна
+      for (const t of textures) t.dispose(), (t.needsUpdate = true) // размер картинки в видеокарте сменился — место под неё заводится заново
+    }),
+  )
+}
+
 function prop(file: string, size: number, fit: 'h' | 'max', x: number, y: number, z: number, ry: number, name: string) {
   const g = new THREE.Group()
   g.position.set(x, y, z)
@@ -159,17 +183,28 @@ const AT: Record<string, Place> = {
   arcadeB: [-1.458, 0, -9.548, 0.611],
   claw: [-1.509, 0, -11.456, 1.592, 1.361],
   lava: [-1.03, 0.6, -7.6, Math.PI / 2, 2.33], // большая, на тумбочке у входа
+  // дальний зал — глубина того же коридора: проход посередине свободен, танцевальный — в конце, лицом к входу
+  arcKirby: [-1.45, 0, -13.9, 0.95],
+  arcSheep: [-1.2, 0, -15.4, 0.8],
+  arcPinball: [0.95, 0, -14.1, -0.75],
+  arcFortune: [1.0, 0, -16.3, -0.6],
+  arcDance: [0.1, 0, -18.9, 0],
   chair: [11.111, 0, -5.98, -0.23, 0.991],
   jelly: [10.16, 0, -5.217, -0.35, 1.93],
 }
 /** В какой зоне вещь (места под некупленные показываются только в открытых зонах). */
-const ZONE_OF: Record<string, string> = { arcadeA: 'hall', arcadeB: 'hall', claw: 'hall', lava: 'hall', chair: 'lounge', jelly: 'lounge' }
+const ZONE_OF: Record<string, string> = { arcadeA: 'hall', arcadeB: 'hall', claw: 'hall', arcKirby: 'arc', arcSheep: 'arc', arcPinball: 'arc', arcFortune: 'arc', arcDance: 'arc', lava: 'hall', chair: 'lounge', jelly: 'lounge' }
 const BIG = Object.keys(AT)
+/** Дальний зал — тот же коридор, что и зал автоматов: свет, видимость и проход у них общие. */
+const wing = (z: string) => (z === 'arc' ? 'hall' : z)
+/** На какую высоту смотреть у вещи (по умолчанию — экран обычного автомата). */
+const EYE: Record<string, number> = { arcFortune: 1.4, arcDance: 1.3 }
 
 /** Точки обзора по зонам: где стоять, куда смотреть; через коридор — по дуге. */
 const VIEWS: Record<string, { pos: [number, number, number]; look: [number, number, number]; fov?: number }> = {
   atrium: { pos: [8.6, 2.0, 5.4], look: [2.6, 1.2, -3.5] },
   hall: { pos: [0.94, 1.65, -6.155], look: [-0.895, 1.337, -8.507], fov: 63.1 }, // кадр выставила хозяйка (freecam: 68,5° на весь экран = 63,1° по рамке кадра)
+  arc: { pos: [0.36, 1.75, -10.3], look: [-0.36, 1.0, -16], fov: 64 },
   lounge: { pos: [11.627, 2.056, -3.379], look: [10.627, 0.965, -5.989], fov: 70.9 }, // кадр зафиксировала хозяйка (редактор 71,9° в окне 549×994 → 70,9° по рамке)
   food: { pos: [23.36, 1.594, -10.732], look: [21.517, 0.514, -8.625], fov: 75.7 }, // кадр выставила хозяйка (редактор 90° в окне 434×994 → 75,7° по рамке)
   up: { pos: [25.5, 1.65, 2.6], look: [28.5, 3, -6] },
@@ -1886,8 +1921,7 @@ function atrium(add: (...o: THREE.Object3D[]) => void) {
   fx.booth = () => ((flashT = 0.35), sfx.blip(1400, 0.06, 'square', 0.05))
   ticks.push((_t, dt) => {
     flashT = Math.max(0, flashT - dt)
-    flash.intensity = flashT > 0 ? 6 : 0
-    flash.visible = flashT > 0
+    flash.intensity = flashT > 0 ? 6 : 0 // лампу не прячем: от числа ламп все шейдеры собираются заново — кадр замирал
   })
 
   // стенд «Вы здесь»: указатель торгового центра (модель)
@@ -1999,6 +2033,7 @@ function atrium(add: (...o: THREE.Object3D[]) => void) {
 }
 
 export const play: RoomDef = {
+  lean: true,
   w: 540,
   h: 960,
   vfov: 66,
@@ -2422,7 +2457,7 @@ export const play: RoomDef = {
     let focus = false // камера у автомата (перелетела к нему по нажатию)
     // проходы витрин (со стороны атриума): из зала в зал камера выходит через свой проход, идёт вдоль витрин и входит
     // в следующий через его проход — прямой дугой она пролетала сквозь стены коридора и потолок кафе
-    const DOOR: Record<string, [number, number, number]> = { hall: [0.2, 1.75, -2.3], lounge: [10, 1.75, -2.3], food: [20, 1.75, -2.3] }
+    const DOOR: Record<string, [number, number, number]> = { hall: [0.2, 1.75, -2.3], arc: [0.2, 1.75, -2.3], lounge: [10, 1.75, -2.3], food: [20, 1.75, -2.3] }
     const go = (from: string | null) => {
       focus = false
       const v = VIEWS[at]
@@ -2431,8 +2466,9 @@ export const play: RoomDef = {
       const look = pos.clone().add(dir)
       // путь: свой проход → дуга вдоль витрин → проход следующего зала → вид; одной плавной кривой (Room3D)
       const path: THREE.Vector3[] = []
-      const out = from && DOOR[from] ? V(DOOR[from]) : null
-      const into = DOOR[at] && from && from !== at ? V(DOOR[at]) : null
+      const near = from && wing(from) === wing(at) // внутри одного коридора — прямо, без выхода в атриум
+      const out = from && !near && DOOR[from] ? V(DOOR[from]) : null
+      const into = DOOR[at] && from && !near ? V(DOOR[at]) : null
       if (out) path.push(out)
       if (out && into) path.push(new THREE.Vector3((out.x + into.x) / 2, 1.9, -0.9)) // подальше от пальм и кадок у витрин
       if (into) path.push(into)
@@ -2445,7 +2481,7 @@ export const play: RoomDef = {
       focus = true
       const ry = o.rotation.y + (o.name === 'claw' ? -Math.PI / 2 : 0) // у крана перед (джойстик) — сторона −x модели
       const face = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry))
-      const look = o.position.clone().setY(Math.max(1.05, o.position.y + 0.3))
+      const look = o.position.clone().setY(EYE[o.name] ?? Math.max(1.05, o.position.y + 0.3))
       // точка перед вещью: как можно дальше (до 1,5 м), но не внутри соседних вещей — автоматы стоят тесно
       const others = (o.parent?.children ?? []).filter((c) => c !== o).map((c) => new THREE.Box3().setFromObject(c).expandByScalar(0.2))
       let pos = look.clone().addScaledVector(face, 0.7).setY(1.55)
@@ -2483,7 +2519,7 @@ export const play: RoomDef = {
     // подмена не видна, а торговый центр не считает разом сотни вещей и два десятка ламп
     const zoneAt = (p: THREE.Vector3) => (p.z > -4.05 ? 'atrium' : p.x < 6.5 ? 'hall' : p.x < 13.5 ? 'lounge' : p.x < 26 ? 'food' : 'up')
     // с фудкорта видно в атриум (у кафе срезана передняя стена) — торговый центр, а не чёрная пустота
-    const SHOW: Record<string, string[]> = { atrium: ['atrium', 'hall'], hall: ['hall'], lounge: ['lounge'], food: ['food', 'atrium'], up: ['atrium', 'up'] }
+    const SHOW: Record<string, string[]> = { atrium: ['atrium', 'hall'], hall: ['hall'], arc: ['hall'], lounge: ['lounge'], food: ['food', 'atrium'], up: ['atrium', 'up'] }
     let pass: string[] = [] // на время перелёта видна и зона, откуда летим
     let passT = 0
     // число ламп в кадре — одно на все зоны: three.js при смене числа ламп пересобирает шейдеры всех материалов, и первый
@@ -2499,8 +2535,20 @@ export const play: RoomDef = {
       })
       return n
     }
+    const RESERVE = 1 // запас: первая покупка со светом (лампа, автомат) загорается сразу
+    let locked = false // комната показана: число ламп в шейдерах больше не меняется
     const pad = () => {
+      const lights: THREE.Light[] = [] // лампы купленных вещей
+      scene.getObjectByName('decor')?.traverse((o) => void ((o as THREE.PointLight).isPointLight && ((o.visible = true), lights.push(o as THREE.Light))))
       const n = countLights()
+      // покупка в комнате добавляет лампу; больше планки нельзя — все шейдеры торгового центра собирались бы заново прямо
+      // в кадре (зависало на много секунд, 24.12.2026). Лишние не светят до следующего входа, сами вещи видны как есть
+      if (locked) for (const l of lights) {
+        if (n.p <= want.p) break
+        let seen = true
+        for (let o: THREE.Object3D | null = l; o; o = o.parent) if (!o.visible) seen = false
+        if (seen) (l.visible = false), n.p--
+      }
       for (const k of ['p', 's'] as const) {
         want[k] = Math.max(want[k], n[k]) // догрузилась вещь со своей лампой — планка поднимается (один раз)
         while (pads[k].length < want[k] - n[k]) {
@@ -2520,7 +2568,7 @@ export const play: RoomDef = {
       for (const z of Object.keys(SHOW)) {
         for (const f of [null, ...Object.keys(SHOW)]) {
           at = z
-          pass = f && f !== z ? [f, 'atrium'] : []
+          pass = f && f !== z ? [wing(f), 'atrium'] : []
           cullZones()
           const n = countLights()
           want.p = Math.max(want.p, n.p)
@@ -2544,7 +2592,7 @@ export const play: RoomDef = {
         }
         // свет — только своей зоны (вещи соседней зоны видны в проёме, но её лампы не считаются)
         // пока летим, горит и свет зала, откуда летим: иначе он гас сразу и комната на полсекунды темнела
-        const lit = (z: string) => z === at || (at === 'up' && z === 'atrium') || pass.includes(z)
+        const lit = (z: string) => z === wing(at) || (at === 'up' && z === 'atrium') || pass.includes(z)
         o.visible = o instanceof THREE.Light ? lit(zoneAt(o.position)) : show.includes(zoneAt(o.position))
       }
     }
@@ -2552,8 +2600,10 @@ export const play: RoomDef = {
     // до показа комнаты видны все зоны: шейдеры и текстуры всех залов попадают на видеокарту при загрузке (Room3D
     // компилирует видимое), а не рывком при первом перелёте в зал; отсев включается через пару кадров после показа
     let warm = 0
-    const onShown = () => (warm = 1)
+    const onShown = () => (warm ||= 1) // после prepare — уже 5
     window.addEventListener('room-shown', onShown)
+    const onDecor = () => cull() // купили вещь с лампой: пустая лампа уступает место в том же кадре
+    window.addEventListener('decor-change', onDecor)
     let cullT = 0 // модели догружаются позже — отсев повторяется
     let merged = false
     const onGo = () => {
@@ -2563,14 +2613,43 @@ export const play: RoomDef = {
       at = next
       yaw = 0
       go(from)
-      pass = [from, 'atrium']
+      pass = [wing(from), 'atrium']
       cull()
       clearTimeout(passT)
       passT = setTimeout(() => ((pass = []), cull()), 2300) // перелёт через проходы — до ~2 с
     }
     window.addEventListener('play-go', onGo)
 
+    /** До показа (Room3D): окончательный вид сцены — тогда шейдеры собираются один раз. Раньше лампы пересчитывались
+     *  после показа, и почти весь набор собирался второй раз уже в кадре: замирало на 5–10 с (24.12.2026). */
+    const prepare = async () => {
+      await shrinkDetailMaps(scene)
+      if (!merged) merged = mergeStatic(scene, zoneAt)
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh
+        if (!m.isMesh) return
+        m.geometry.deleteAttribute('tangent') // касательные рельефа считает сам шейдер — вдвое меньше вариантов
+        for (const x of Array.isArray(m.material) ? m.material : [m.material]) if (x.transparent && x.side === THREE.DoubleSide) x.forceSinglePass = true // один вариант вместо трёх
+      })
+      measure()
+      want.p += RESERVE
+      cull()
+      locked = true
+      warm = 5
+    }
+    /** Соседние открытые залы — заранее, по порядку: иначе вся их мебель уходила на видеокарту в первом перелёте (2,5 с рывков). */
+    const later = () =>
+      ['hall', 'lounge', 'food'].filter(zoneOpen).flatMap((z) => {
+        const out: THREE.Object3D[] = []
+        for (const o of scene.children) {
+          if (o === dyn || o === shut || o.userData.pad || o instanceof THREE.Light) continue
+          for (const c of o.name === 'decor' ? o.children : [o]) if (!c.visible && zoneAt(c.position) === z) out.push(c)
+        }
+        return out
+      })
     return {
+      prepare,
+      later,
       tick: (t) => {
         const pdt = Math.min(0.05, peopleT ? t - peopleT : 0)
         peopleT = t
@@ -2612,7 +2691,7 @@ export const play: RoomDef = {
         buyTick(t) // после табличек: дребезг поверх их обычного покачивания
       },
       swipe: (dx) => {
-        const lim = at === 'hall' ? 0.35 : 1.2 // в зале камера у стены коридора — дальше поворота в кадр лезет стена вплотную
+        const lim = wing(at) === 'hall' ? 0.35 : 1.2 // в зале камера у стены коридора — дальше поворота в кадр лезет стена вплотную
         yaw = focus ? 0 : Math.max(-lim, Math.min(lim, yaw + (dx > 0 ? 0.35 : -0.35)))
         go(null)
         return true
@@ -2659,6 +2738,7 @@ export const play: RoomDef = {
       dispose: () => {
         decor.dispose()
         window.removeEventListener('decor-change', refresh)
+        window.removeEventListener('decor-change', onDecor)
         window.removeEventListener('play-go', onGo)
         window.removeEventListener('decor-buy', onBuy)
         window.removeEventListener('room-shown', onShown)

@@ -257,6 +257,11 @@ export const trophy: RoomDef = {
     const loaded = new Map<string, Promise<THREE.Object3D>>()
     const centered = (m: THREE.Object3D, rot?: [number, number]) => {
       const w = new THREE.Group()
+      // стекло с преломлением (экран Game Boy Color) рисует всю сцену второй раз за кадр — меняем на простую полупрозрачность
+      m.traverse((o) => {
+        const mt = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined
+        if (mt?.transmission) Object.assign(mt, { transmission: 0, transparent: true, opacity: 0.2, depthWrite: false })
+      })
       m.rotation.set(rot?.[0] ?? 0, rot?.[1] ?? 0, 0)
       w.add(m)
       w.updateMatrixWorld(true)
@@ -419,26 +424,42 @@ export const trophy: RoomDef = {
     target.position.set(SHELF.x, (SHELF.rows[0] + SHELF.rows.at(-1)!) / 2 + 0.05, SHELF.z - 0.09)
     shelf.add(target)
     const shelfGlow: THREE.MeshStandardMaterial[] = [] // свечение подарков на полке — только издали (вблизи засвет)
-    const onShelf: { id: string; holder?: THREE.Group; at: [number, number, number] }[] = [] // по порядку мест на полке
+    const onShelf: { id: string; holder?: THREE.Group; at: [number, number, number]; yaw: number; lie: boolean }[] = [] // по порядку мест на полке
     const shelfSlot = (i: number): [number, number, number] => {
       const row = SHELF.rows[Math.min(SHELF.rows.length - 1, Math.floor(i / SHELF.per))]
       const col = i % SHELF.per
       return [SHELF.x - SHELF.w / 2 + 0.06 + col * ((SHELF.w - 0.12) / (SHELF.per - 1)), row, SHELF.z + 0.02]
     }
     const HALF = 0.5 // поворот подарков на полке, рад
+    const LEAN = 0.24 // наклон прислонённых к стене, рад
+    const WALL = -2.085 // плоскость стены за полкой
+    // Polaroid в самой модели наклонён (верх смотрит в сторону UP) — на полке ставим на дно
+    const level = (m: THREE.Object3D) => {
+      const UP = new THREE.Vector3(0.285, 0.933, 0.221).normalize()
+      const w = new THREE.Group()
+      m.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3(0, 1, 0)))
+      return w.add(m)
+    }
     const putOnShelf = (id: string) => {
       if (onShelf.some((x) => x.id === id)) return
-      const slot = { id, at: shelfSlot(onShelf.length) } as (typeof onShelf)[number]
-      onShelf.push(slot)
       const g = GIFTS.find((x) => x.id === id)
-      const small = g?.file ? realModel(`trophy/${g.file}.glb`, 0.12, 'max').then((m) => centered(m, g.rot)) : Promise.resolve(centered(ps.clone(), undefined))
+      const lean = g?.pose === 'lean'
+      const slot: (typeof onShelf)[number] = { id, at: shelfSlot(onShelf.length), yaw: lean ? 0 : HALF, lie: g?.pose === 'lie' }
+      onShelf.push(slot)
+      const small = g?.file ? realModel(`trophy/${g.file}.glb`, 0.12, 'max').then((m) => centered(id === 'polaroid' ? level(m) : m, slot.lie || id === 'polaroid' ? undefined : g.rot)) : Promise.resolve(centered(ps.clone(), undefined))
       void small.then((o) => {
         if (!g?.file) o.scale.setScalar(0.12 / (0.44 * 1.5)) // коробка PolyStation — по размеру остальных
         const holder = new THREE.Group()
-        o.position.y += new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).y / 2 // стоит на доске
+        if (lean) o.rotation.x = -LEAN // верхом к стене
+        // по точкам модели (true), а не по рамкам деталей: у наклонённых рамка больше вещи — та висела над доской
+        o.position.y -= new THREE.Box3().setFromObject(o, true).min.y // стоит на доске
         holder.add(o)
         holder.position.set(...slot.at)
-        holder.rotation.y = HALF // полубоком: видны лицо и бок коробки — объёмно
+        holder.rotation.y = slot.yaw // полубоком: видны лицо и бок коробки — объёмно; прислонённые — ровно вдоль стены
+        if (lean) {
+          slot.at[2] += WALL - new THREE.Box3().setFromObject(holder, true).min.z // верхний край касается стены
+          holder.position.z = slot.at[2]
+        }
         // свой материал с лёгким свечением текстуры — на тёмной стене подарок виден и зовёт нажать (у большого подарка
         // в руках материал прежний: модель та же, материалы копируем)
         holder.traverse((m) => {
@@ -446,6 +467,9 @@ export const trophy: RoomDef = {
           if (!mm.isMesh) return
           mm.castShadow = true
           const glow = (x: THREE.Material) => {
+            // материал без освещения (PS2 Memory Card) и так яркий; свечение ему задавать нельзя: кадр обрывался ошибкой,
+            // движок не освобождал память, и вместе со стеклом Game Boy Color уходило 4 ГБ в секунду (24.12.2026)
+            if (!(x as THREE.MeshStandardMaterial).isMeshStandardMaterial) return x
             const c = (x as THREE.MeshStandardMaterial).clone()
             Object.assign(c, { roughness: 1, metalness: 0 }) // матовые — без блика от подсветки полки, вблизи не засвечивает
             if (c.map) Object.assign(c, { emissive: new THREE.Color(0xffffff), emissiveMap: c.map, emissiveIntensity: 0.35 })
@@ -463,13 +487,15 @@ export const trophy: RoomDef = {
     window.dispatchEvent(new CustomEvent('gift-browse', { detail: null })) // комната собрана заново — стрелок полки нет
     let near = 1 // приближение камеры к подарку: колесо, щипок и нажатие по нему, 0,6 — ближе всего, 1,5 — дальше
     const look = () => {
-      const at = onShelf[browse].at
+      const { at, lie } = onShelf[browse]
       // подлёт — прямо спереди; из-за подарка в руках он не мешает
-      ctx.view(new THREE.Vector3(at[0], at[1] + 0.05 + 0.03 * near, at[2] + 0.45 * near), new THREE.Vector3(at[0], at[1] + 0.05, at[2]))
+      // лежащие плашмя — сверху-спереди, иначе видна одна кромка; не выше 0,19 — ярусы через 0,26
+      const [up, mid] = lie ? [0.17 * Math.min(near, 1.1), 0.015] : [0.05 + 0.03 * near, 0.05]
+      ctx.view(new THREE.Vector3(at[0], at[1] + up, at[2] + (lie ? 0.36 : 0.45) * near), new THREE.Vector3(at[0], at[1] + mid, at[2]))
     }
     const viewGift = (i: number) => {
-      const was = onShelf[browse]?.holder
-      if (was) was.rotation.set(0, HALF, 0) // прежний встаёт на полку как стоял
+      const was = onShelf[browse]
+      was?.holder?.rotation.set(0, was.yaw, 0) // прежний встаёт на полку как стоял
       browse = (i + onShelf.length) % onShelf.length
       near = 1
       look()
@@ -477,7 +503,7 @@ export const trophy: RoomDef = {
     }
     const stopBrowse = () => {
       if (browse < 0) return false
-      onShelf[browse].holder?.rotation.set(0, HALF, 0)
+      onShelf[browse].holder?.rotation.set(0, onShelf[browse].yaw, 0)
       browse = -1
       ctx.view(null)
       window.dispatchEvent(new CustomEvent('gift-browse', { detail: null }))

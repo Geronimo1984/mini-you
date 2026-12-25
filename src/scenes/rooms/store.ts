@@ -592,6 +592,7 @@ export const store: RoomDef = {
       putBack(side)
       const orig = rows[row][i].obj
       const copy = orig.clone()
+      copy.visible = true // листнули туда и сразу обратно: пачка на полке ещё спрятана, и копия выходила невидимой
       copy.position.set(0, 0, 0)
       copy.rotation.set(0, 0, 0)
       const local = new THREE.Box3().setFromObject(copy)
@@ -743,7 +744,7 @@ export const store: RoomDef = {
         l.h.holder.scale.setScalar(l.h.k + (1 - l.h.k) * e) // к полке — снова своего размера, без гигантов по бокам
         if (e >= 1) {
           scene.remove(l.h.holder)
-          l.h.orig.visible = true
+          if (held?.orig !== l.h.orig) l.h.orig.visible = true // её уже снова взяли — на полке пусто
           leaving.splice(leaving.indexOf(l), 1)
         }
       }

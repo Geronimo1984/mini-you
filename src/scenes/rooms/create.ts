@@ -4,6 +4,7 @@ import { t as tr } from '../../lib/i18n'
 import { block, mat, softPoint, std, type RoomDef } from './kit'
 import { LAVA_GREEN, lavaLamp } from './props'
 import { editNow, heroNow } from './heroBus'
+import { isMine } from '../../face/saved'
 import { loadHero, prefetchHeroes } from './heroes'
 
 // Комната создания: готовая модель «Corner of the Room (90's Teenager Theme)» (Sketchfab, CC BY-SA; текстуры ужаты
@@ -281,6 +282,18 @@ export const create: RoomDef = {
     const swapTo = (id: string) => {
       for (const [k, h] of Object.entries(loaded)) h.group.visible = k === id
       visible = id
+      // свои герои (по фото) создаются по нескольку раз подряд — прежние пробы в памяти не держим
+      for (const [k, h] of Object.entries(loaded)) {
+        if (k === id || !isMine(k)) continue
+        h.group.removeFromParent()
+        h.group.traverse((o) => {
+          const m = o as THREE.Mesh
+          if (!m.isMesh) return
+          m.geometry.dispose()
+          for (const mt of [m.material].flat() as THREE.MeshStandardMaterial[]) (mt.map?.dispose(), mt.dispose())
+        })
+        delete loaded[k]
+      }
     }
     const showHero = () => {
       const id = heroNow.id
@@ -303,8 +316,8 @@ export const create: RoomDef = {
     ctx.item(hero, '', [], undefined, 'hidden')
     // героя не крутят и не качают нажатием; в окне создания камера подлетает к нему — ракурс хозяйки (свободная камера:
     // угол 49,8° против 79,3° общего вида → в единицах кадра 47,45°)
-    const EDIT_EYE = new THREE.Vector3(1.573, 1.551, 2.448)
-    const EDIT_LOOK = new THREE.Vector3(-0.424, 0.917, 0.301) // взгляд — хозяйка в превью (выше, на лицо)
+    const EDIT_EYE = new THREE.Vector3(1.473, 1.551, 2.737)
+    const EDIT_LOOK = new THREE.Vector3(-0.343, 1.121, 0.388) // ракурс — хозяйка в превью 24.12: дальше, лицо под окном выбора
     const EDIT_FOV = 47.45
     // в окне создания камера стоит на одном ракурсе — без приближения (колесо, щипок и нажатие по герою его не меняют)
     const onEdit = () => {
@@ -407,7 +420,8 @@ export const create: RoomDef = {
       return false
     }
     return {
-      dispose: () => (window.removeEventListener('hero-change', showHero), window.removeEventListener('hero-edit', onEdit), window.removeEventListener('pointerdown', onDown), window.removeEventListener('pointermove', onMove), window.removeEventListener('pointerup', onUp), window.removeEventListener('room-focus', onFocus)),
+      // models.clear(): сюда заходят редко, а текстуры комнаты (190 МБ) иначе висят в памяти всю игру
+      dispose: () => (models.clear(), window.removeEventListener('hero-change', showHero), window.removeEventListener('hero-edit', onEdit), window.removeEventListener('pointerdown', onDown), window.removeEventListener('pointermove', onMove), window.removeEventListener('pointerup', onUp), window.removeEventListener('room-focus', onFocus)),
       ready: Promise.allSettled([roomDone, ...loading]),
       tick: (t) => {
         loaded[visible]?.update(Math.min(0.1, t - last))

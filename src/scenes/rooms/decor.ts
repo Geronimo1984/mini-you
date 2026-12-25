@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { sfx } from '../../hud/sfx'
 import { decorNow, TOYS, type Place } from './decorBus'
+import { warmed } from './kit'
 import { realModel, realModelAnim } from './models'
 
 // Вещи из магазина в комнате мини-себя. Каждая живёт сама (мерцает, плавает, светится) и отвечает на нажатие;
@@ -759,7 +760,8 @@ function lavaPs1(): Live {
 function model(file: string, h: number, glow: { color: number; y: number; z: number; power: number }, tap: () => void, fx?: 'chase'): Live {
   const root = new THREE.Group()
   const lamps: THREE.MeshStandardMaterial[] = [] // светящиеся плафоны модели (у крана — лампа сверху): переливаются
-  void realModel(file, h).then((m) => {
+  root.userData.wait = true // ещё готовится — выпрыгивать рано (decorIn)
+  void realModel(file, h).then(async (m) => {
     // у части моделей в файле лежит и пол сцены автора — убираем
     const junk: THREE.Object3D[] = []
     m.traverse((o) => /floor|ground|backdrop/i.test(o.name) && junk.push(o))
@@ -767,9 +769,11 @@ function model(file: string, h: number, glow: { color: number; y: number; z: num
     m.traverse((o) => {
       const mt = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined
       if (mt?.emissive && /glow/i.test(mt.name) && !lamps.includes(mt)) lamps.push(mt)
+      if (/lava/.test(file)) plainGlass(o)
     })
+    await warmed(m)
     root.add(m)
-  })
+  }).finally(() => (root.userData.wait = false))
   const light = new THREE.PointLight(glow.color, glow.power, 1.6, 1.6)
   light.position.set(0, glow.y, glow.z)
   root.add(light)
@@ -791,6 +795,21 @@ function model(file: string, h: number, glow: { color: number; y: number; z: num
       party = 1.2
       tap()
     },
+  }
+}
+
+/** Стекло лава-лампы: до показа, чтобы шейдер собирался один раз. */
+function plainGlass(o: THREE.Object3D) {
+  const m = o as THREE.Mesh
+  const mt = m.material as THREE.MeshPhysicalMaterial | undefined
+  // стекло с преломлением (transmission) заставляет рисовать всю сцену второй раз за кадр — перелёты дёргались;
+  // вместо него обычная полупрозрачность
+  if (mt?.transmission) {
+    // без своей картинки: её прозрачность то прятала колбу целиком (только что купленная — одна спираль), то нет;
+    // ровное розовое стекло со свечением, спираль и капли сквозь него видны
+    Object.assign(mt, { transmission: 0, map: null, transparent: true, opacity: 0.2, depthWrite: false, emissiveIntensity: 0.25, needsUpdate: true })
+    // после неоновых силуэтов некупленных вещей (renderOrder 2–3): силуэт позади иначе ложится поверх стекла — колба блёклая
+    m.renderOrder = 4
   }
 }
 
@@ -816,15 +835,6 @@ function lava(): Live {
       if (/^pCylinder/i.test(o.name)) glass = o
       const mt = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined
       if (mt?.emissiveMap && mt.name !== 'lambert2' && !glow.includes(mt)) glow.push(mt)
-      // стекло с преломлением (transmission) заставляет рисовать всю сцену второй раз за кадр — перелёты дёргались;
-      // вместо него обычная полупрозрачность
-      if (mt?.transmission) {
-        // без своей картинки: её прозрачность то прятала колбу целиком (только что купленная — одна спираль), то нет;
-        // ровное розовое стекло со свечением, спираль и капли сквозь него видны
-        Object.assign(mt, { transmission: 0, map: null, transparent: true, opacity: 0.2, depthWrite: false, emissiveIntensity: 0.25, needsUpdate: true })
-        // после неоновых силуэтов некупленных вещей (renderOrder 2–3): силуэт позади иначе ложится поверх стекла — колба блёклая
-        ;(o as THREE.Mesh).renderOrder = 4
-      }
     })
     if (!glass || !blobs.length || !base.root.parent) return false
     // ход капли — доля высоты колбы, в единицах родителя капли (колба и капли — в одной группе модели);
@@ -837,6 +847,7 @@ function lava(): Live {
   }
   // вздрагивание — внутри обёртки: саму лампу крутят пальцем (наклон вперёд-назад, поворот), её поворот не трогаем
   const root = new THREE.Group()
+  root.userData = base.root.userData // «ещё готовится» — общее с моделью внутри
   root.add(base.root)
   // спираль — пружинка: наклонили лампу (или толкнули) — она дребезжит, раскачивается и сжимается, затухая
   const wq = new THREE.Quaternion()
@@ -897,7 +908,7 @@ function claw(): Live {
         const g = new THREE.Group()
         g.position.set(x + (Math.random() - 0.5) * 0.05, y, z + (Math.random() - 0.5) * 0.05)
         g.rotation.set((Math.random() - 0.5) * 0.5, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.5)
-        void realModel(`decor/toys/${file}.glb`, h, 'max').then((m) => g.add(m))
+        void realModel(`decor/toys/${file}.glb`, h, 'max').then(async (m) => (await warmed(m), g.add(m)))
         pile.add(g)
       }
     }
@@ -905,6 +916,49 @@ function claw(): Live {
   live.root.add(pile)
   return live
 }
+
+/** Автоматы дальнего зала (Sketchfab, CC BY 4.0): Kirby Arcade — Leon Da Kimchi (на экране — наша игра с пакетами);
+ *  Stylised Kawaii Arcade Machine — biyen_c; Dance Dance Revolution — Victoria Reinhold; Fortune Teller — Duznot;
+ *  Pinball Machine — dgeraci. Картинки ужаты. Своих ламп нет (каждая лампа утяжеляет шейдеры всего торгового центра):
+ *  светится сама картинка модели, после нажатия — мигает. */
+function cabinet(file: string, h: number, glow: number, tap: () => void): Live {
+  const root = new THREE.Group()
+  root.userData.wait = true
+  const mats: THREE.MeshStandardMaterial[] = []
+  void realModel(`decor/${file}.glb`, h).then(async (m) => {
+    m.traverse((o) => {
+      const mt = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined
+      if (!mt?.isMaterial) return
+      // стекло с преломлением рисует всю комнату второй раз — обычное прозрачное
+      if (mt.transmission || /glass/i.test(mt.name)) return void Object.assign(mt, { transmission: 0, transparent: true, opacity: 0.16, depthWrite: false, emissiveIntensity: 0 })
+      if (!mt.map || mats.includes(mt)) return
+      mt.emissive.set(0xffffff)
+      mt.emissiveMap = mt.map
+      mt.emissiveIntensity = glow
+      mats.push(mt)
+    })
+    await warmed(m)
+    root.add(m)
+  }).finally(() => (root.userData.wait = false))
+  let party = 0
+  return {
+    root,
+    tick: (t, dt) => {
+      party = Math.max(0, party - dt)
+      const k = glow * (1 + Math.sin(t * 2.1) * 0.08) + (party > 0 ? 0.35 + 0.35 * Math.sign(Math.sin(t * 22)) : 0)
+      for (const mt of mats) mt.emissiveIntensity = mt.name === 'screen' ? 0.75 + k * 0.3 : k
+    },
+    tap: () => {
+      party = 1.4
+      tap()
+    },
+  }
+}
+
+const tune = (notes: number[], gap: number, wave: OscillatorType, vol: number) => () => notes.forEach((f, i) => setTimeout(() => sfx.blip(f, 0.12, wave, vol), i * gap))
+/** Пинбол: шарик скачет по бамперам — всё чаще, под конец звонок. */
+const pinballRing = tune([1320, 990, 1480, 1180, 1660, 1320, 1760, 1980, 2090, 2090, 2090], 95, 'square', 0.035)
+const mystic = tune([392, 466, 554, 659, 784, 932], 190, 'sine', 0.07)
 
 const jingle = () => [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => sfx.blip(f, 0.12, 'square', 0.04), i * 110))
 
@@ -930,6 +984,16 @@ function build(id: string, ceil: number): Live | null {
       return model('decor/arcade_fight.glb', 1.75, { color: 0xffb04e, y: 1.25, z: 0.45, power: 0.8 }, jingle)
     case 'claw':
       return claw()
+    case 'arcKirby':
+      return cabinet('arc_kirby', 1.8, 0.3, jingle)
+    case 'arcSheep':
+      return cabinet('arc_kawaii', 1.55, 0.3, jingle)
+    case 'arcDance':
+      return cabinet('arc_ddr', 2.05, 0.35, jingle)
+    case 'arcFortune':
+      return cabinet('arc_fortune', 2, 0.28, mystic)
+    case 'arcPinball':
+      return cabinet('arc_pinball', 1.65, 0.3, pinballRing)
   }
   return null
 }
@@ -937,7 +1001,7 @@ function build(id: string, ceil: number): Live | null {
 /** Силуэт вещи на месте под некупленную — как в старых играх: та же модель, полупрозрачная голубая, без своего
  *  света и анимации. Модели догружаются позже — материал подменяется и на них (раз в полсекунды в tick). */
 /** Цвет неонового силуэта вещи — по её настоящему основному цвету. */
-const GHOST_C: Record<string, number> = { arcadeA: 0x3fe0b0, arcadeB: 0xffc84a, claw: 0xd8505e, lava: 0xff4ec8, chair: 0x5ee86a, jelly: 0x6ad8ff, lavaPs1: 0xff6ad0 }
+const GHOST_C: Record<string, number> = { arcadeA: 0x3fe0b0, arcadeB: 0xffc84a, claw: 0xd8505e, arcKirby: 0xff8ac8, arcSheep: 0xff5a78, arcDance: 0x9a7aff, arcFortune: 0xb06aff, arcPinball: 0xff9a3a, lava: 0xff4ec8, chair: 0x5ee86a, jelly: 0x6ad8ff, lavaPs1: 0xff6ad0 }
 
 export function decorGhost(id: string) {
   const l = build(id, 3.6)
@@ -1047,7 +1111,7 @@ export function decorIn(scene: THREE.Scene, o: { at: Record<string, Place>; only
     }
     first = false
     night.intensity = decorNow.glow ? 0.35 : 0
-    night.visible = decorNow.glow // выключенный свет всё равно считается в каждом пикселе
+    // night не прячем: новый источник света в кадре заставляет собирать все шейдеры комнаты заново (зависание), а стоит он копейки
   }
   rebuild()
   window.addEventListener('decor-change', rebuild)
@@ -1092,6 +1156,7 @@ export function decorIn(scene: THREE.Scene, o: { at: Record<string, Place>; only
       // на приземлении — приплюснута
       for (let i = born.length - 1; i >= 0; i--) {
         const b = born[i]
+        if (b.at < 0 && b.root.userData.wait) continue // модель ещё готовится
         if (b.at < 0) b.at = t
         let e = t - b.at
         let y = 0
@@ -1141,6 +1206,8 @@ export function decorSpot(scene: THREE.Scene, id: string, p: Place) {
     if (!cur) return
     cur.root.name = id // имя — для расстановки в превью (редактор)
     g.add(cur.root)
+    // место непокупленной лампы держит пустая лампа: число ламп при покупке не меняется, шейдеры не собираются заново
+    if (!owned) cur.root.add(new THREE.PointLight(0, 0, 0.01))
   }
   rebuild()
   window.addEventListener('decor-change', rebuild)

@@ -53,6 +53,106 @@ function buzz(ms: number): void {
   }
 }
 
+let noise: AudioBuffer | null = null
+/** Короткий шумовой удар через фильтр: щелчок защёлки, хлопок дверцы. */
+function knock(freq: number, dur: number, vol: number, delay = 0, type: BiquadFilterType = 'lowpass'): void {
+  if (!ctx || muted) return
+  const t = ctx.currentTime + delay
+  const s = ctx.createBufferSource()
+  s.buffer = noiseOf(ctx)
+  const f = ctx.createBiquadFilter()
+  f.type = type
+  f.frequency.value = freq
+  const g = ctx.createGain()
+  g.gain.setValueAtTime(vol, t)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+  s.connect(f).connect(g).connect(ctx.destination)
+  s.start(t, Math.random())
+  s.stop(t + dur + 0.02)
+}
+function noiseOf(c: AudioContext): AudioBuffer {
+  if (noise) return noise
+  noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate)
+  const d = noise.getChannelData(0)
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+  return noise
+}
+
+/** Гудение микроволновки: трансформатор (100 Гц с обертонами) и вентилятор (шум). */
+let hum: { gain: GainNode; stop: () => void; level: number } | null = null
+let humOff = 0
+function stopHum(): void {
+  hum?.stop()
+  hum = null
+}
+function startHum(c: AudioContext) {
+  const gain = c.createGain()
+  gain.gain.value = 0
+  gain.connect(c.destination)
+  const nodes: AudioScheduledSourceNode[] = []
+  for (const [f, v] of [[100, 0.5], [200, 0.35], [300, 0.16], [400, 0.1], [601, 0.04]] as const) {
+    const o = c.createOscillator()
+    const g = c.createGain()
+    o.frequency.value = f
+    g.gain.value = v
+    o.connect(g).connect(gain)
+    nodes.push(o)
+  }
+  const fan = c.createBufferSource()
+  fan.buffer = noiseOf(c)
+  fan.loop = true
+  const band = c.createBiquadFilter()
+  band.type = 'bandpass'
+  band.frequency.value = 520
+  band.Q.value = 0.6
+  const fg = c.createGain()
+  fg.gain.value = 0.5
+  fan.connect(band).connect(fg).connect(gain)
+  nodes.push(fan)
+  nodes.forEach((n) => n.start())
+  const stop = () => {
+    gain.gain.setTargetAtTime(0, c.currentTime, 0.05)
+    nodes.forEach((n) => n.stop(c.currentTime + 0.4))
+    setTimeout(() => gain.disconnect(), 600)
+  }
+  return { gain, stop, level: 0 }
+}
+
+/** Микроволновка: дверца, кнопки, гудение, сигнал готовности. */
+export const microSfx = {
+  /** Дверца закрылась (через delay с): глухой хлопок и щелчок защёлки. */
+  shut: (delay = 0) => {
+    knock(320, 0.16, 0.8, delay)
+    tone(95, 0.14, 'sine', 0.22, delay, 0.6)
+    knock(2600, 0.035, 0.14, delay + 0.03, 'bandpass')
+  },
+  /** Дверца открывается: щелчок защёлки и лёгкий отзвук корпуса. */
+  open: () => {
+    knock(2200, 0.04, 0.2, 0, 'bandpass')
+    knock(500, 0.12, 0.3, 0.05)
+    tone(150, 0.12, 'sine', 0.12, 0.05, 0.7)
+  },
+  /** Набор времени: три цифры и «Старт». */
+  keys: (delay = 0) => {
+    for (const d of [0, 0.2, 0.42]) tone(1980, 0.09, 'square', 0.05, delay + d)
+    tone(1980, 0.22, 'square', 0.05, delay + 0.75)
+  },
+  /** Гудит, пока зовут (каждый кадр); перестали — ушли из кухни, спрятали окно — само стихает. */
+  hum: (level: number) => {
+    if (!ctx || muted) return stopHum()
+    hum ??= startHum(ctx)
+    if (hum.level !== level) hum.gain.gain.setTargetAtTime((hum.level = level), ctx.currentTime, 0.12)
+    clearTimeout(humOff)
+    humOff = window.setTimeout(stopHum, 600)
+  },
+  /** Готово: гудение обрывается, три длинных сигнала. */
+  done: () => {
+    clearTimeout(humOff)
+    stopHum()
+    for (const d of [0.1, 0.45, 0.8]) tone(1980, 0.26, 'square', 0.04, d)
+  },
+}
+
 export const sfx = {
   move: () => tone(880, 0.06, 'triangle', 0.08),
   select: () => {

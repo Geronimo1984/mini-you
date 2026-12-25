@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import { daysBetween, dayKey, type DayKey } from './date'
-import { COINS_DEBUG, forgetDevBought, gameTick, type GameEvent } from './game'
+import { COINS_DEBUG, forgetDevBought, gameTick, STARTER, type GameEvent } from './game'
 import { letterDue, writeLetter } from './letters'
 import { EMPTY_DAY } from './pet'
 import { newStickers, type StickerDef } from './stickers'
@@ -50,7 +50,9 @@ export function migrate(data: Partial<State>): State {
   const base = defaultState()
   const settings = { ...base.settings, ...data.settings }
   settings.track = { ...base.settings.track, ...data.settings?.track }
-  return { ...base, ...data, settings, v: 1 }
+  // стартовый автомат — и тем, кто начал играть раньше
+  const game = data.game && !data.game.owned.includes(STARTER) ? { ...data.game, owned: [...data.game.owned, STARTER] } : data.game
+  return { ...base, ...data, game, settings, v: 1 }
 }
 
 export function saveState(s: State): void {

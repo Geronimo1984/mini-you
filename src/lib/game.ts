@@ -24,13 +24,16 @@ export interface GameState {
   devBought?: string[] // куплено в разработке (COINS_DEBUG) — после перезапуска снова не куплено
 }
 
+/** Стоит в зале с самого начала: без него на первом уровне в игровой не во что было играть (24.12.2026). */
+export const STARTER = 'arcadeA'
+
 export const newGame = (): GameState => ({
   coins: 0,
   quests: { day: '', ids: [], done: [], bonus: false },
   freezes: 1,
   frozen: [],
   discs: [],
-  owned: [],
+  owned: [STARTER],
   unlocked: [],
   chapter: 0,
 })
@@ -150,7 +153,7 @@ export interface DecorDef {
   cozy: number // сколько уюта добавляет
   set?: 'neon' | 'arcade'
   lvl?: number // с какого уровня уюта появляется в магазине
-  game?: 'rhythm' | 'catch' | 'sheep' | 'memory' | 'claw' // автомат запускает мини-игру
+  game?: 'rhythm' | 'catch' | 'sheep' | 'memory' | 'claw' | 'dance' | 'bags' // автомат запускает мини-игру
   figure?: boolean // фигурка: стоит на стеклянной полке
 }
 
@@ -165,6 +168,11 @@ export const DECOR: DecorDef[] = [
   { id: 'arcadeA', title: 'Автомат «Захватчики»', desc: 'Нажми — сыграешь в «Ловца перекусов»', price: 120, rarity: 'rare', cozy: 3, set: 'arcade', lvl: 2, game: 'catch' },
   { id: 'arcadeB', title: 'Автомат «Драка»', desc: 'Нажми — сыграешь в «Ритм ✕○△□»', price: 140, rarity: 'epic', cozy: 3, set: 'arcade', lvl: 3, game: 'rhythm' },
   { id: 'claw', title: 'Автомат с игрушками', desc: 'Нажми — сыграешь в «Кран с игрушками»', price: 130, rarity: 'rare', cozy: 3, set: 'arcade', lvl: 2, game: 'claw' },
+  { id: 'arcSheep', title: 'Автомат «Барашек»', desc: 'Нажми — сыграешь в «Сонного барашка»', price: 80, rarity: 'common', cozy: 2, game: 'sheep' },
+  { id: 'arcKirby', title: 'Автомат «Пакеты на кассе»', desc: 'Нажми — разложишь продукты по пакетам', price: 100, rarity: 'rare', cozy: 3, game: 'bags' },
+  { id: 'arcFortune', title: 'Гадалка в будке', desc: 'Нажми — предскажет, каким будет день', price: 110, rarity: 'rare', cozy: 3, lvl: 2 },
+  { id: 'arcPinball', title: 'Пинбол', desc: 'Нажми — замигает и зазвенит', price: 130, rarity: 'rare', cozy: 3, lvl: 2 },
+  { id: 'arcDance', title: 'Танцевальный автомат', desc: 'Нажми — сыграешь в танцы', price: 140, rarity: 'epic', cozy: 4, lvl: 3, game: 'dance' },
   { id: 'shelf', title: 'Стеклянная полка', desc: 'С подсветкой — для фигурок', price: 0, rarity: 'rare', cozy: 2 },
   { id: 'figCake', title: 'Фигурка «Тортик»', desc: 'Приз за 3 дня подряд', price: 0, rarity: 'rare', cozy: 1, figure: true },
   { id: 'figPumpkin', title: 'Фигурка «Тыква»', desc: 'Приз за 7 дней подряд', price: 0, rarity: 'epic', cozy: 1, figure: true },
@@ -188,13 +196,17 @@ export function cozyOf(g: GameState | undefined) {
   return { pts, lvl, next: COZY_LVL[lvl] ?? null }
 }
 
-/** Отладка (только в разработке, в сборку не попадает): монет бесконечно — покупка не списывает, всё по карману. */
-export const COINS_DEBUG = false
+/** Тестовая сборка приложения для хозяйки (desktop/build.sh ставит VITE_TEST=1): монет бесконечно, всё открыто.
+ *  Перед выпуском для других — собрать с MINI_TEST=0. */
+const TEST_BUILD = import.meta.env.VITE_TEST === '1'
+/** Отладка (разработка и тестовая сборка): монет бесконечно — покупка не списывает, всё по карману. */
+export const COINS_DEBUG = import.meta.env.DEV || TEST_BUILD
 export const canPay = (g: GameState, price: number) => COINS_DEBUG || g.coins >= price
 /** При запуске (разработка): купленное с бесконечными монетами снова не куплено — анимацию покупки можно смотреть заново. */
 export function forgetDevBought(g: GameState | undefined) {
+  if (TEST_BUILD) return // в тестовой сборке купленное остаётся
   if (!g?.devBought?.length) return
-  const was = new Set(g.devBought)
+  const was = new Set(g.devBought.filter((id) => id !== STARTER))
   g.owned = g.owned.filter((id) => !was.has(id))
   g.devBought = []
 }
@@ -237,8 +249,8 @@ export function openBox(s: State, rnd: () => number = Math.random): BoxPrize | n
 
 /** С какого «дня вместе» открывается место (кухня, дела и трофеи — сразу). */
 export const UNLOCK_DAY: Record<string, number> = { habits: 2, bad: 2, mood: 3, store: 4, money: 5 }
-/** Отладка (только в разработке, в сборку не попадает): открыты все места и все зоны игровой, как будто уют на максимуме. */
-export const UNLOCK_DEBUG = false
+/** Отладка (разработка и тестовая сборка): открыты все места и все зоны игровой, как будто уют на максимуме. */
+export const UNLOCK_DEBUG = import.meta.env.DEV || TEST_BUILD
 export const placeOpen = (s: State, scene: string) => UNLOCK_DEBUG || (UNLOCK_DAY[scene] ?? 1) <= s.activeDays.length || !!s.game?.unlocked.includes(scene)
 /** Уровень уюта для открытия зон и вещей (при отладке — всё открыто). */
 export const cozyLvl = (g: GameState | undefined) => (UNLOCK_DEBUG ? 99 : cozyOf(g).lvl)

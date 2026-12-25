@@ -3,14 +3,20 @@ import { dayKey } from '../lib/date'
 import { DISCS, playCap, playReward } from '../lib/game'
 import { t } from '../lib/i18n'
 import { useStore } from '../lib/store'
+import { BagJam } from './BagJam'
+import { CakeShop } from './CakeShop'
+import { modelShots, useLoop } from './gameKit'
 import { Hints, Pad, type PadKey } from './Pad'
+import { basket, clubShow, crowd, fence, glow, hallBack, nightField, PARTY, roofShow, rug, sheep, shop, Sparks } from './gameArt'
 import { sfx } from './sfx'
 import { TOYS } from '../scenes/rooms/decorBus'
 
 // Мини-игры на PolyStation: ритм ✕○△□, ловец перекусов, сонный барашек, память дисков, кран с игрушками. Свои, простые, на пару минут.
 // За партию — немного монет (дневной потолок playCap в lib/game) и рекорд. Автомат в комнате открывает сразу свою игру.
 
-export type GameId = 'rhythm' | 'catch' | 'sheep' | 'memory' | 'claw' | 'dance' | 'cake'
+export type GameId = 'rhythm' | 'catch' | 'sheep' | 'memory' | 'claw' | 'dance' | 'cake' | 'bags'
+/** Что написать в итоге партии вместо «Конец игры» (пакеты: пройден уровень или кончились места). */
+export type Note = { title: string; next: string }
 const GAMES: { id: GameId; title: string; hint: string }[] = [
   { id: 'rhythm', title: 'Ритм ✕○△□', hint: 'Жми кнопку, когда значок дойдёт до линии' },
   { id: 'catch', title: 'Ловец перекусов', hint: 'Лови перекусы, уворачивайся от сигарет и пива' },
@@ -18,50 +24,13 @@ const GAMES: { id: GameId; title: string; hint: string }[] = [
   { id: 'memory', title: 'Память дисков', hint: 'Найди пары одинаковых дисков' },
   { id: 'claw', title: 'Кран с игрушками', hint: 'Подведи клешню, хватай игрушку и донеси до лотка' },
   { id: 'dance', title: 'Танцевальный коврик', hint: 'Наступай на стрелку, когда она дойдёт до своей метки' },
-  { id: 'cake', title: 'Торт по заказу', hint: 'Собери на ленте торт, как в заказе: корж, мороженое, украшение' },
+  { id: 'cake', title: 'Торт по заказу', hint: 'Веди торт по ленте и собери точно как на экране' },
+  { id: 'bags', title: 'Пакеты на кассе', hint: 'Выпускай пакеты — продукты своего цвета запрыгнут сами' },
 ]
 
-type End = (score: number, coins: number) => void
+export type End = (score: number, coins: number, note?: Note) => void
 
 const PAD_C: Record<PadKey, string> = { x: '#9aa6ff', o: '#ff5a5a', tri: '#3fd08a', sq: '#ff7ac8' }
-
-/** Холст во весь родитель с учётом плотности пикселей; кадр рисует draw(ctx, w, h, dt). */
-function useLoop(ref: React.RefObject<HTMLCanvasElement | null>, frame: (c: CanvasRenderingContext2D, w: number, h: number, dt: number) => boolean | void) {
-  const fr = useRef(frame)
-  fr.current = frame
-  useEffect(() => {
-    const cv = ref.current
-    if (!cv) return
-    const c = cv.getContext('2d')!
-    let w = 0
-    let h = 0
-    const fit = () => {
-      const r = cv.getBoundingClientRect()
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
-      w = r.width
-      h = r.height
-      cv.width = Math.round(w * dpr)
-      cv.height = Math.round(h * dpr)
-      c.setTransform(dpr, 0, 0, dpr, 0, 0)
-    }
-    fit()
-    const ro = new ResizeObserver(fit)
-    ro.observe(cv)
-    let last = performance.now()
-    let raf = 0
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000)
-      last = now
-      if (fr.current(c, w, h, dt) === false) return
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => {
-      cancelAnimationFrame(raf)
-      ro.disconnect()
-    }
-  }, [ref])
-}
 
 function glyph(c: CanvasRenderingContext2D, k: PadKey, x: number, y: number, r: number, fill: boolean) {
   c.save()
@@ -104,6 +73,8 @@ const LANE_NOTE = [523, 659, 784, 880]
 function Rhythm({ onEnd }: { onEnd: End }) {
   const cv = useRef<HTMLCanvasElement>(null)
   const g = useRef<{ notes: { t: number; lane: number; hit: boolean; gone: boolean }[]; start: number; score: number; combo: number; beat: number; fb: [string, string, number] | null; flash: number[]; lastB: number } | null>(null)
+  const sparks = useRef(new Sparks())
+  const cur = useRef(0) // видимая серия — плавно, чтобы толпа не дёргалась
   const [hud, setHud] = useState({ score: 0, combo: 0 })
   if (!g.current) {
     // мелодия на 48 долей: полудоли, к концу гуще; две ноты на одно время не ставятся
@@ -134,6 +105,11 @@ function Rhythm({ onEnd }: { onEnd: End }) {
     best.hit = true
     const d = Math.abs(best.t - now)
     s.combo++
+    if (cv.current) {
+      const w = cv.current.clientWidth
+      const lw = Math.min(90, w / 4.4)
+      sparks.current.burst(w / 2 + (lane - 1.5) * lw, cv.current.clientHeight * 0.82, [PAD_C[LANES[lane]], '#ffffff'], d < 0.08 ? 16 : 9)
+    }
     const mul = Math.min(4, 1 + Math.floor(s.combo / 8))
     s.score += (d < 0.08 ? 100 : 50) * mul
     s.fb = d < 0.08 ? [t('ОТЛИЧНО'), '#8ec0ff', 0.5] : [t('ХОРОШО'), '#3fd08a', 0.5]
@@ -159,13 +135,19 @@ function Rhythm({ onEnd }: { onEnd: End }) {
       s.lastB = b
       if (b <= 48) sfx.blip(b % 4 === 0 ? 110 : 82, 0.14, 'sine', 0.07)
     }
-    c.clearRect(0, 0, w, h)
+    const bounce = now < 0 ? 0 : Math.pow(1 - ((now / s.beat) % 1), 2)
+    cur.current += (s.combo - cur.current) * Math.min(1, dt * 2)
+    roofShow(c, w, h, now + 10, bounce, cur.current, sparks.current)
     const lw = Math.min(90, w / 4.4)
     const x0 = w / 2 - lw * 2
     const hitY = h * 0.82
     for (let i = 0; i < 4; i++) {
-      c.fillStyle = i % 2 ? 'rgba(106,168,255,0.05)' : 'rgba(106,168,255,0.09)'
+      // дорожка — тёмное стекло: город виден, но значки читаются
+      c.fillStyle = i % 2 ? 'rgba(12,8,36,0.5)' : 'rgba(22,14,54,0.5)'
       c.fillRect(x0 + i * lw, 0, lw, h)
+      c.fillStyle = 'rgba(200,190,255,0.22)'
+      c.fillRect(x0 + i * lw, 0, 1, h)
+      if (i === 3) c.fillRect(x0 + 4 * lw, 0, 1, h)
       if (s.flash[i] > 0) {
         c.fillStyle = `rgba(142,192,255,${s.flash[i] * 2})`
         c.fillRect(x0 + i * lw, 0, lw, h)
@@ -173,6 +155,7 @@ function Rhythm({ onEnd }: { onEnd: End }) {
       }
       glyph(c, LANES[i], x0 + i * lw + lw / 2, hitY, lw * 0.36, false)
     }
+    crowd(c, w, h, now + 10, bounce, cur.current)
     c.strokeStyle = 'rgba(191,212,255,0.5)'
     c.beginPath()
     c.moveTo(x0, hitY)
@@ -192,6 +175,7 @@ function Rhythm({ onEnd }: { onEnd: End }) {
       const y = hitY - (dtn / FALL) * hitY
       glyph(c, LANES[n.lane], x0 + n.lane * lw + lw / 2, y, lw * 0.34, true)
     }
+    sparks.current.draw(c, dt)
     if (s.fb && s.fb[2] > 0) {
       c.globalAlpha = Math.min(1, s.fb[2] * 3)
       c.fillStyle = s.fb[1]
@@ -286,6 +270,7 @@ function arrow(c: CanvasRenderingContext2D, x: number, y: number, r: number, rot
 function Dance({ onEnd }: { onEnd: End }) {
   const cv = useRef<HTMLCanvasElement>(null)
   const g = useRef<{ notes: { t: number; lane: number; hit: boolean; gone: boolean }[]; start: number; score: number; combo: number; beat: number; fb: [string, string, number] | null; flash: number[]; lastB: number; bounce: number } | null>(null)
+  const sparks = useRef(new Sparks())
   const [hud, setHud] = useState({ score: 0, combo: 0 })
   const [lit, setLit] = useState(-1)
   if (!g.current) {
@@ -324,6 +309,10 @@ function Dance({ onEnd }: { onEnd: End }) {
     best.hit = true
     const d = Math.abs(best.t - now)
     s.combo++
+    if (cv.current) {
+      const w = cv.current.clientWidth
+      sparks.current.burst(w / 2 + (lane - 1.5) * Math.min(84, w / 4.6), cv.current.clientHeight * 0.16, [ARROWS[lane].col, '#ffffff'], d < 0.06 ? 18 : 10)
+    }
     const mul = Math.min(4, 1 + Math.floor(s.combo / 10))
     s.score += (d < 0.06 ? 120 : d < 0.12 ? 80 : 40) * mul
     s.fb = d < 0.06 ? [t('ИДЕАЛЬНО'), '#ffd84a', 0.5] : d < 0.12 ? [t('ОТЛИЧНО'), '#8ec0ff', 0.5] : [t('ХОРОШО'), '#3fd08a', 0.5]
@@ -354,27 +343,14 @@ function Dance({ onEnd }: { onEnd: End }) {
       }
     }
     s.bounce = Math.max(0, s.bounce - dt * 4)
-    c.clearRect(0, 0, w, h)
-    // фон: сцена с прожекторами, пульсирует в такт
-    const bg = c.createLinearGradient(0, 0, 0, h)
-    bg.addColorStop(0, '#1a0a3a')
-    bg.addColorStop(1, '#3a0a4a')
-    c.fillStyle = bg
-    c.fillRect(0, 0, w, h)
-    for (let i = 0; i < 6; i++) {
-      c.fillStyle = `rgba(${i % 2 ? '255,90,180' : '63,208,255'},${0.05 + s.bounce * 0.06})`
-      c.beginPath()
-      const x = (i + 0.5) * (w / 6)
-      c.moveTo(x, 0)
-      c.lineTo(x - 60 + Math.sin(now + i) * 40, h)
-      c.lineTo(x + 60 + Math.sin(now + i) * 40, h)
-      c.fill()
-    }
+    clubShow(c, w, h, now + 10, Math.max(0, Math.floor(now / s.beat)), s.bounce, s.combo, sparks.current)
     const lw = Math.min(84, w / 4.6)
     const x0 = w / 2 - lw * 2
     const hitY = h * 0.16
     for (let i = 0; i < 4; i++) {
       const x = x0 + i * lw + lw / 2
+      c.fillStyle = 'rgba(14,6,36,0.4)'
+      c.fillRect(x0 + i * lw + 1, 0, lw - 2, h)
       if (s.flash[i] > 0) {
         c.fillStyle = ARROWS[i].col + '55'
         c.fillRect(x0 + i * lw, 0, lw, h)
@@ -397,6 +373,7 @@ function Dance({ onEnd }: { onEnd: End }) {
       const a = ARROWS[n.lane]
       arrow(c, x0 + n.lane * lw + lw / 2, y, lw * 0.36, a.rot, a.col, true)
     }
+    sparks.current.draw(c, dt)
     if (s.fb && s.fb[2] > 0) {
       c.globalAlpha = Math.min(1, s.fb[2] * 3)
       c.fillStyle = s.fb[1]
@@ -455,100 +432,15 @@ function Dance({ onEnd }: { onEnd: End }) {
 // и пива из комнаты вредных привычек
 const GOOD = ['food/doritos.glb', 'food/cheetos.glb', 'food/pringles.glb', 'food/oreo.glb', 'food/poptarts.glb', 'food/cupnoodles.glb', 'food/surge.glb', 'store2/snickers.glb', 'store2/icecream.glb', 'food/twinkies.glb']
 const BAD = ['cigarettes.glb', 'beer_cans.glb']
-const shots = new Map<string, Promise<Record<string, HTMLCanvasElement>>>()
 const snackShots = () => modelShots([...GOOD, ...BAD])
-
-/** Снимки моделей: каждая модель — один раз в картинку 160×160 (свет сбоку, поворот в три четверти). */
-function modelShots(files: string[]) {
-  const key = files.join('|')
-  if (!shots.has(key)) shots.set(key, (async () => {
-    const THREE = await import('three')
-    const { realModel } = await import('../scenes/rooms/models')
-    const size = 160
-    const r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
-    r.setSize(size, size)
-    r.outputColorSpace = THREE.SRGBColorSpace
-    const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 50)
-    const out: Record<string, HTMLCanvasElement> = {}
-    for (const file of files) {
-      try {
-        const m = await realModel(file, 1, 'max')
-        const scene = new THREE.Scene()
-        scene.add(new THREE.HemisphereLight(0xffffff, 0x8888aa, 2.2))
-        const sun = new THREE.DirectionalLight(0xffffff, 1.6)
-        sun.position.set(2, 3, 4)
-        scene.add(sun, m)
-        m.rotation.set(0.15, -0.6, 0)
-        const box = new THREE.Box3().setFromObject(m)
-        const c = box.getCenter(new THREE.Vector3())
-        const rad = box.getSize(new THREE.Vector3()).length() / 2
-        cam.position.set(c.x, c.y, c.z + rad / Math.tan((15 * Math.PI) / 180) * 0.9)
-        cam.lookAt(c)
-        r.render(scene, cam)
-        const cv = document.createElement('canvas')
-        cv.width = cv.height = size
-        cv.getContext('2d')!.drawImage(r.domElement, 0, 0)
-        out[file] = cv
-      } catch {
-        // модель не загрузилась — без неё
-      }
-    }
-    r.dispose()
-    return out
-  })())
-  return shots.get(key)!
-}
-
-/** Фон ловли: стена магазина 90-х — стеллажи, плотно заставленные теми же 3D-перекусами, чуть размыты и притушены,
- *  чтобы падающие пачки читались поверх. Рисуется один раз под размер игры. */
-function shelfWall(w: number, h: number, pics: Record<string, HTMLCanvasElement>) {
-  const dpr = Math.min(2, window.devicePixelRatio || 1)
-  const cv = document.createElement('canvas')
-  cv.width = Math.round(w * dpr)
-  cv.height = Math.round(h * dpr)
-  const c = cv.getContext('2d')!
-  c.scale(dpr, dpr)
-  const wall = c.createLinearGradient(0, 0, 0, h)
-  wall.addColorStop(0, '#2a1d4e')
-  wall.addColorStop(1, '#140f2a')
-  c.fillStyle = wall
-  c.fillRect(0, 0, w, h)
-  const snacks = GOOD.filter((f) => pics[f])
-  const row = 96
-  c.filter = 'blur(3px)'
-  for (let y = 40, r = 0; y < h + row; y += row, r++) {
-    // задняя стенка полки, товары, кромка полки с ценниками
-    c.fillStyle = '#1c1636'
-    c.fillRect(0, y - row + 18, w, row - 18)
-    for (let x = -20 + (r % 2) * 26, i = r * 3; x < w + 40; x += 50, i++) {
-      const pic = pics[snacks[i % snacks.length]]
-      c.drawImage(pic, x, y - 74, 72, 72)
-    }
-    c.fillStyle = '#c8ccd8'
-    c.fillRect(0, y, w, 6)
-    c.fillStyle = '#8a8ea0'
-    c.fillRect(0, y + 6, w, 4)
-    for (let x = 18; x < w; x += 50) {
-      c.fillStyle = r % 2 ? '#ffd86a' : '#ff7ac8'
-      c.fillRect(x, y + 1, 16, 4)
-    }
-  }
-  c.filter = 'none'
-  // притушить: игра поверх должна читаться, к низу темнее (там поднос)
-  const dim = c.createLinearGradient(0, 0, 0, h)
-  dim.addColorStop(0, 'rgba(10,8,24,0.66)')
-  dim.addColorStop(1, 'rgba(10,8,24,0.84)')
-  c.fillStyle = dim
-  c.fillRect(0, 0, w, h)
-  return cv
-}
 
 function Catcher({ onEnd }: { onEnd: End }) {
   const cv = useRef<HTMLCanvasElement>(null)
   const g = useRef({ x: 0.5, tx: 0.5, items: [] as { x: number; y: number; v: number; e: string; good: boolean; rot: number }[], spawn: 0, time: 0, score: 0, lives: 3, keys: 0, pop: [] as { x: number; y: number; s: string; a: number }[] })
   const [hud, setHud] = useState({ score: 0, lives: 3 })
   const pics = useRef<Record<string, HTMLCanvasElement> | null>(null)
-  const bg = useRef<HTMLCanvasElement | null>(null)
+  const sparks = useRef(new Sparks())
+  const look = useRef({ got: [] as string[], hop: 0, stage: 0, red: 0 }) // корзинка, «смена» магазина, вспышка промаха
   const [ready, setReady] = useState(false)
   useEffect(() => {
     void snackShots().then((p) => ((pics.current = p), setReady(true)))
@@ -587,11 +479,12 @@ function Catcher({ onEnd }: { onEnd: End }) {
       if (!pool.length) return
       s.items.push({ x: 0.1 + Math.random() * 0.8, y: -60, v: 150 + s.time * 3 + Math.random() * 60, e: pool[Math.floor(Math.random() * pool.length)], good, rot: (Math.random() - 0.5) * 2 })
     }
-    if (!bg.current || bg.current.dataset.size !== `${w}x${h}`) {
-      bg.current = shelfWall(w, h, pics.current)
-      bg.current.dataset.size = `${w}x${h}`
-    }
-    c.drawImage(bg.current, 0, 0, w, h)
+    // каждые 15 пойманных в магазине новая смена — свет другого цвета
+    const k = look.current
+    k.stage += (Math.floor(s.score / 15) - k.stage) * Math.min(1, dt * 1.5)
+    k.hop = Math.max(0, k.hop - dt * 5)
+    k.red = Math.max(0, k.red - dt * 2)
+    shop(c, w, h, s.time, k.stage, GOOD.filter((f) => pics.current![f]), pics.current)
     const trayY = h - 56
     const trayW = Math.min(120, w * 0.26)
     const px = s.x * w
@@ -601,10 +494,15 @@ function Catcher({ onEnd }: { onEnd: End }) {
         it.y = h + 99
         if (it.good) {
           s.score++
+          k.got = [...k.got, it.e].slice(-5)
+          k.hop = 1
+          sparks.current.burst(it.x * w, trayY - 14, ['#ffd86a', '#ff9ad0', '#ffffff'], 12, 150)
+          if (s.score % 15 === 0) sparks.current.burst(w / 2, h * 0.3, PARTY, 40, 300, true), sfx.sticker()
           sfx.blip(660 + Math.min(12, s.score % 12) * 40, 0.1)
           s.pop.push({ x: it.x * w, y: trayY - 20, s: '+1', a: 0.7 })
         } else {
           s.lives--
+          k.red = 1
           sfx.miss()
           s.pop.push({ x: it.x * w, y: trayY - 20, s: '−❤', a: 0.9 })
         }
@@ -619,26 +517,26 @@ function Catcher({ onEnd }: { onEnd: End }) {
       c.translate(it.x * w, it.y)
       c.rotate(Math.sin(s.time * 2 + it.x * 9) * 0.3 * it.rot)
       const pic = pics.current[it.e]
+      if (it.good) glow(c, 0, 0, 62, '#fff0c8', 0.4) // ореол: летящее не спутать с товаром на полках
       if (pic) c.drawImage(pic, -56, -56, 112, 112)
       if (!it.good) {
         // запретное — в красном круге
-        c.strokeStyle = 'rgba(255,90,90,0.85)'
-        c.lineWidth = 3
+        c.fillStyle = 'rgba(255,60,80,0.2)'
+        c.strokeStyle = 'rgba(255,90,100,0.95)'
+        c.lineWidth = 3.5
         c.beginPath()
         c.arc(0, 0, 50, 0, Math.PI * 2)
+        c.fill()
         c.stroke()
       }
       c.restore()
     }
-    // поднос
-    c.fillStyle = '#d9e4ff'
-    c.beginPath()
-    c.ellipse(px, trayY + 6, trayW / 2, 10, 0, 0, Math.PI * 2)
-    c.fill()
-    c.fillStyle = '#6aa8ff'
-    c.beginPath()
-    c.ellipse(px, trayY + 2, trayW / 2 - 8, 6, 0, 0, Math.PI * 2)
-    c.fill()
+    basket(c, px, trayY - 8, trayW, k.got.map((f) => pics.current![f]), k.hop, Math.max(-0.16, Math.min(0.16, (s.tx - s.x) * 1.2)))
+    sparks.current.draw(c, dt)
+    if (k.red > 0) {
+      c.fillStyle = `rgba(255,40,80,${k.red * 0.22})`
+      c.fillRect(0, 0, w, h)
+    }
     for (const p of s.pop) {
       c.globalAlpha = Math.max(0, p.a)
       c.fillStyle = p.s === '+1' ? '#ffd86a' : '#ff6a6a'
@@ -753,7 +651,18 @@ function Claw({ onEnd }: { onEnd: End }) {
       r.outputColorSpace = T.SRGBColorSpace
       r.toneMapping = T.ACESFilmicToneMapping
       const scene = new T.Scene()
+      // позади автомата — зал с экранами и вывесками (рисунок на большом полотне, чуть вдалеке)
       scene.background = new T.Color(0x1a0d26)
+      const hallPic = document.createElement('canvas')
+      hallPic.width = 1024
+      hallPic.height = 512
+      hallBack(hallPic.getContext('2d')!, 1024, 512)
+      const hallTex = new T.CanvasTexture(hallPic)
+      hallTex.colorSpace = T.SRGBColorSpace
+      const hall = new T.Mesh(new T.PlaneGeometry(6.4, 3.2), new T.MeshBasicMaterial({ map: hallTex, toneMapped: false }))
+      hall.position.set(2.2, 1.05, 0)
+      hall.rotation.y = -Math.PI / 2
+      scene.add(hall)
       scene.add(new T.HemisphereLight(0xfff0ff, 0x3a2050, 1.6))
       const key = new T.DirectionalLight(0xffffff, 1.4)
       key.position.set(-2, 3, 1)
@@ -1020,7 +929,8 @@ function Claw({ onEnd }: { onEnd: End }) {
 
 function Sheep({ onEnd }: { onEnd: End }) {
   const cv = useRef<HTMLCanvasElement>(null)
-  const g = useRef({ y: 0, vy: 0, ground: true, fences: [] as { x: number; hgt: number; passed: boolean }[], speed: 210, time: 0, score: 0, dead: 0, stars: Array.from({ length: 40 }, () => [Math.random(), Math.random() * 0.6, Math.random()]) })
+  const g = useRef({ y: 0, vy: 0, ground: true, fences: [] as { x: number; hgt: number; passed: boolean }[], speed: 210, time: 0, score: 0, dead: 0, run: 0, stage: 0 })
+  const sparks = useRef(new Sparks())
   const [score, setScore] = useState(0)
   const jump = () => {
     const s = g.current
@@ -1045,6 +955,7 @@ function Sheep({ onEnd }: { onEnd: End }) {
     const sx = Math.min(w * 0.25, 110)
     if (!s.dead) {
       s.time += dt
+      s.run += s.speed * dt
       s.speed = Math.min(430, 210 + s.time * 5)
       s.vy += 1900 * dt
       s.y += s.vy * dt
@@ -1054,12 +965,13 @@ function Sheep({ onEnd }: { onEnd: End }) {
         s.ground = true
       }
       const lastX = s.fences.length ? s.fences[s.fences.length - 1].x : 0
-      if (!s.fences.length || lastX < w - (240 + Math.random() * 220)) s.fences.push({ x: w + (s.fences.length || s.score ? 30 : 240), hgt: 34 + Math.random() * 30, passed: false })
+      if (!s.fences.length || lastX < w - (240 + Math.random() * 220)) s.fences.push({ x: w + (s.fences.length || s.score ? 30 : 240), hgt: Math.floor(340 + Math.random() * 300) / 10, passed: false })
       for (const f of s.fences) {
         f.x -= s.speed * dt
         if (!f.passed && f.x + 8 < sx - 20) {
           f.passed = true
           s.score++
+          sparks.current.burst(sx, gy - 60, ['#fff3c8', '#c9b8ff', '#ffb0dc'], s.score % 10 ? 8 : 34, s.score % 10 ? 110 : 240)
           setScore(s.score)
           sfx.blip(880, 0.08, 'triangle', 0.06)
         }
@@ -1078,74 +990,22 @@ function Sheep({ onEnd }: { onEnd: End }) {
         return false
       }
     }
-    // ночь: чем больше барашков, тем темнее небо
-    const k = Math.min(1, s.score / 30)
-    const sky = c.createLinearGradient(0, 0, 0, gy)
-    sky.addColorStop(0, `rgb(${18 - k * 10},${24 - k * 12},${64 - k * 30})`)
-    sky.addColorStop(1, `rgb(${52 - k * 20},${60 - k * 22},${120 - k * 40})`)
-    c.fillStyle = sky
-    c.fillRect(0, 0, w, gy)
-    for (const [x, y, p] of s.stars) {
-      c.globalAlpha = 0.4 + 0.6 * Math.abs(Math.sin(s.time * 1.5 + p * 9))
-      c.fillStyle = '#fff'
-      c.fillRect(((x * w - s.time * 6) % w + w) % w, y * gy, 2, 2)
-    }
-    c.globalAlpha = 1
-    c.fillStyle = '#f4f0d8'
-    c.beginPath()
-    c.arc(w * 0.8, gy * 0.22, 26, 0, Math.PI * 2)
-    c.fill()
-    c.fillStyle = sky
-    c.beginPath()
-    c.arc(w * 0.8 + 10, gy * 0.22 - 6, 24, 0, Math.PI * 2)
-    c.fill()
-    // холмы и земля
-    c.fillStyle = '#1d3a2c'
-    c.beginPath()
-    c.moveTo(0, gy)
-    for (let x = 0; x <= w; x += 20) c.lineTo(x, gy - 30 - Math.sin((x + s.time * 20) / 90) * 14)
-    c.lineTo(w, gy)
-    c.fill()
-    c.fillStyle = '#2d5a3e'
-    c.fillRect(0, gy, w, h - gy)
-    // заборы
-    for (const f of s.fences) {
-      c.fillStyle = '#c99a62'
-      c.fillRect(f.x - 6, gy - f.hgt, 4, f.hgt)
-      c.fillRect(f.x + 2, gy - f.hgt, 4, f.hgt)
-      c.fillRect(f.x - 10, gy - f.hgt * 0.75, 20, 4)
-      c.fillRect(f.x - 10, gy - f.hgt * 0.35, 20, 4)
-    }
-    // барашек: облако шерсти, тёмная мордочка, ножки
+    // каждые десять барашков — другое небо
+    s.stage += (Math.floor(s.score / 10) - s.stage) * Math.min(1, dt)
+    nightField(c, w, h, gy, s.time + (s.dead ? 1.6 - s.dead : 0), s.run, s.stage)
+    for (const f of s.fences) fence(c, f.x, gy, f.hgt, s.time)
     const cy = gy - 22 + s.y
-    const bob = s.ground && !s.dead ? Math.sin(s.time * 16) * 1.5 : 0
-    c.fillStyle = '#222'
-    for (const lx of [-10, -3, 5, 12]) c.fillRect(sx + lx, cy + 10, 3, s.ground ? 12 + (lx % 2 ? bob : -bob) : 9)
-    c.fillStyle = '#f5f5f5'
-    for (const [dx, dy, r] of [[-12, 0, 12], [0, -6, 13], [12, 0, 12], [0, 6, 12], [-6, 2, 11], [6, 2, 11]]) {
-      c.beginPath()
-      c.arc(sx + dx, cy + dy + bob, r, 0, Math.PI * 2)
-      c.fill()
-    }
-    c.fillStyle = '#2a2a2a'
-    c.beginPath()
-    c.ellipse(sx + 22, cy - 4 + bob, 9, 7, 0.2, 0, Math.PI * 2)
-    c.fill()
-    c.fillStyle = '#fff'
+    sheep(c, sx, cy, s.time, !s.ground, !!s.dead, gy)
+    sparks.current.draw(c, dt)
     if (s.dead) {
-      c.fillRect(sx + 21, cy - 6 + bob, 5, 1.5)
-      c.fillStyle = '#bfd4ff'
+      c.fillStyle = '#e8dcff'
       c.font = '700 18px Comfortaa, sans-serif'
-      c.fillText('z', sx + 34, cy - 24 - (1.6 - s.dead) * 20)
-      c.fillText('Z', sx + 46, cy - 40 - (1.6 - s.dead) * 24)
-    } else {
-      c.beginPath()
-      c.arc(sx + 25, cy - 6 + bob, 1.8, 0, Math.PI * 2)
-      c.fill()
+      c.fillText('z', sx + 40, cy - 24 - (1.6 - s.dead) * 20)
+      c.fillText('Z', sx + 52, cy - 40 - (1.6 - s.dead) * 24)
     }
     if (s.time < 2.5 && !s.dead) {
-      c.fillStyle = '#bfd4ff'
-      c.font = '15px Comfortaa, sans-serif'
+      c.fillStyle = '#f0e8ff'
+      c.font = '700 16px Comfortaa, sans-serif'
       c.textAlign = 'center'
       c.fillText(t('Нажми, чтобы прыгнуть'), w / 2, h * 0.18)
       c.textAlign = 'left'
@@ -1166,6 +1026,9 @@ function Memory({ onEnd }: { onEnd: End }) {
     const pick = [...DISCS].sort(() => Math.random() - 0.5).slice(0, 6)
     return [...pick, ...pick].map((d, i) => ({ k: i, id: d.id })).sort(() => Math.random() - 0.5)
   })
+  const bg = useRef<HTMLCanvasElement>(null)
+  const sparks = useRef(new Sparks())
+  const time = useRef(0)
   const [open, setOpen] = useState<number[]>([])
   const [done, setDone] = useState<string[]>([])
   const [moves, setMoves] = useState(0)
@@ -1182,26 +1045,41 @@ function Memory({ onEnd }: { onEnd: End }) {
       setTimeout(() => {
         sfx.blip(784, 0.18)
         setDone(d)
+        if (bg.current) sparks.current.burst(bg.current.clientWidth / 2, bg.current.clientHeight / 2, PARTY, 26, 330)
         setOpen([])
         if (d.length === 6) setTimeout(() => onEnd(Math.max(10, 100 - (m - 6) * 6), Math.max(4, 20 - (m - 6))), 500)
       }, 300)
     } else setTimeout(() => setOpen([]), 750)
   }
+  useLoop(bg, (c, w, h, dt) => {
+    time.current += dt
+    rug(c, w, h, time.current, done.length, sparks.current)
+    sparks.current.draw(c, dt)
+  })
   const base = import.meta.env.BASE_URL
   return (
     <>
       <div className="px-4 pt-2 text-center text-[15px]">{t('Ходов: {0}', moves)}</div>
-      <div className="mx-auto grid w-full max-w-[420px] flex-1 grid-cols-3 content-center gap-3 px-5">
+      <div className="relative mt-1 flex min-h-0 flex-1 items-center">
+      <canvas ref={bg} className="absolute inset-0 h-full w-full" />
+      <div className="relative mx-auto grid w-full max-w-[min(390px,58vh)] grid-cols-3 content-center gap-3 px-5">
         {cards.map((c, i) => {
           const up = open.includes(i) || done.includes(c.id)
           return (
             <button key={c.k} className="relative aspect-square [perspective:600px]" onClick={() => flip(i)}>
               <div className="absolute inset-0 transition-transform duration-300 [transform-style:preserve-3d]" style={{ transform: up ? 'rotateY(180deg)' : 'none' }}>
-                <div className="ps-panel absolute inset-0 flex items-center justify-center gap-0.5 [backface-visibility:hidden]">
-                  <Pad k="tri" size={16} />
-                  <Pad k="o" size={16} />
-                  <Pad k="x" size={16} />
-                  <Pad k="sq" size={16} />
+                {/* рубашка — закрытая коробочка от диска */}
+                <div className="absolute inset-0 overflow-hidden rounded-md border border-white/40 shadow-[0_5px_12px_rgba(8,2,26,.6)] [backface-visibility:hidden]" style={{ background: `linear-gradient(135deg, ${['#8f7fe0', '#d684c0', '#6f9fdc', '#a884dc'][i % 4]}, #3b2f74)` }}>
+                  <div className="absolute inset-y-0 left-0 w-[11%] border-r border-white/25 bg-[#1c1638]/70" />
+                  <div className="absolute inset-0 left-[11%] flex items-center justify-center">
+                    <div className="grid grid-cols-2 gap-1.5 rounded-full bg-[#1c1638]/45 p-3">
+                      <Pad k="tri" size={17} />
+                      <Pad k="o" size={17} />
+                      <Pad k="sq" size={17} />
+                      <Pad k="x" size={17} />
+                    </div>
+                  </div>
+                  <div className="absolute -left-1/4 -top-1/4 h-[150%] w-1/3 rotate-[24deg] bg-white/15" />
                 </div>
                 <img
                   src={`${base}textures/discs/${c.id}.png`}
@@ -1214,269 +1092,6 @@ function Memory({ onEnd }: { onEnd: End }) {
           )
         })}
       </div>
-    </>
-  )
-}
-
-/* ---------- торт по заказу (кафе-мороженое на фудкорте) ---------- */
-
-// По ленте слева направо едут тарелки; над лентой три машины: корж (форма), мороженое (вкус), украшение. Кнопка под
-// машиной — капнуть своё на то, что сейчас под ней (мимо — клякса на ленте). В конце ленты торт сверяется с первым
-// заказом: верно — очки и серия, нет — минус жизнь; жизней три. Лента со временем ускоряется.
-const CAKE_SHAPES = ['●', '■', '♥'] as const
-const CAKE_FLAVORS = [
-  { c: '#fff3d6', n: 'Ваниль' },
-  { c: '#ff9ec4', n: 'Клубника' },
-  { c: '#8a5634', n: 'Шоколад' },
-  { c: '#a8e0a0', n: 'Фисташка' },
-]
-const CAKE_TOPS = ['🍒', '✨', '🍓'] as const
-type CakeOrder = [number, number, number] // форма, вкус, украшение
-type CakeOnBelt = { x: number; got: [number, number, number]; drop: number[] }
-
-const randOrder = (): CakeOrder => [Math.floor(Math.random() * 3), Math.floor(Math.random() * 4), Math.floor(Math.random() * 3)]
-
-/** Торт сбоку-сверху: тарелка, корж своей формы, слой мороженого, украшение. got[i] < 0 — этого ещё нет. */
-function drawCake(c: CanvasRenderingContext2D, x: number, y: number, r: number, got: readonly number[]) {
-  c.fillStyle = '#e8ecf4'
-  c.beginPath()
-  c.ellipse(x, y + r * 0.35, r * 1.25, r * 0.42, 0, 0, Math.PI * 2)
-  c.fill()
-  const [sh, fl, tp] = got
-  if (sh < 0) return
-  const path = (yy: number, k: number) => {
-    c.beginPath()
-    if (sh === 0) c.ellipse(x, yy, r * k, r * 0.4 * k, 0, 0, Math.PI * 2)
-    else if (sh === 1) c.rect(x - r * k * 0.9, yy - r * 0.36 * k, r * k * 1.8, r * 0.72 * k)
-    else {
-      const s = r * k
-      c.moveTo(x, yy + s * 0.42)
-      c.bezierCurveTo(x - s * 1.25, yy - s * 0.05, x - s * 0.55, yy - s * 0.62, x, yy - s * 0.2)
-      c.bezierCurveTo(x + s * 0.55, yy - s * 0.62, x + s * 1.25, yy - s * 0.05, x, yy + s * 0.42)
-    }
-  }
-  // корж: бок — тот же контур, сдвинутый вниз, потом верх
-  const h = r * 0.55
-  c.fillStyle = '#b07840'
-  for (let k = 0; k <= h; k += 2) {
-    path(y - k + h * 0.2, 1)
-    c.fill()
-  }
-  c.fillStyle = '#d9a35e'
-  path(y - h + h * 0.2, 1)
-  c.fill()
-  if (fl >= 0) {
-    c.fillStyle = CAKE_FLAVORS[fl].c
-    path(y - h + h * 0.2 - 3, 0.92)
-    c.fill()
-    // подтёки мороженого по бокам
-    c.beginPath()
-    for (let i = -2; i <= 2; i++) c.ellipse(x + i * r * 0.35, y - h * 0.55, r * 0.09, r * 0.2, 0, 0, Math.PI * 2)
-    c.fill()
-  }
-  if (tp >= 0) {
-    c.font = `${Math.round(r * 0.75)}px sans-serif`
-    c.textAlign = 'center'
-    c.textBaseline = 'middle'
-    c.fillText(CAKE_TOPS[tp], x, y - h - r * 0.15)
-    c.textBaseline = 'alphabetic'
-    c.textAlign = 'left'
-  }
-}
-
-function Cake({ onEnd }: { onEnd: End }) {
-  const cv = useRef<HTMLCanvasElement>(null)
-  const g = useRef({
-    cakes: [] as CakeOnBelt[],
-    orders: [randOrder(), randOrder(), randOrder()] as CakeOrder[],
-    speed: 46, // px/с
-    next: 0.4, // до следующей тарелки, с
-    time: 0,
-    score: 0,
-    combo: 0,
-    lives: 3,
-    over: 0,
-    w: 0,
-    splats: [] as { x: number; c: string; t: number }[],
-    flash: [] as { ok: boolean; t: number }[],
-    stamp: [0, 0, 0], // машина только что капнула — поршень вниз
-  })
-  const [hud, setHud] = useState({ score: 0, lives: 3, order: g.current.orders[0] })
-  const STATION = [0.25, 0.5, 0.75] // доли ширины
-  const press = (st: number, v: number) => {
-    const s = g.current
-    if (s.over) return
-    s.stamp[st] = 0.18
-    const sx = STATION[st] * s.w
-    const hit = s.cakes.find((k) => Math.abs(k.x - sx) < 32 && k.got[st] < 0)
-    if (hit) {
-      hit.got[st] = v
-      sfx.blip(520 + st * 160, 0.08, 'sine', 0.07)
-    } else {
-      s.splats.push({ x: sx, c: st === 1 ? CAKE_FLAVORS[v].c : st === 0 ? '#d9a35e' : '#ff5a7a', t: 1.2 })
-      sfx.miss()
-    }
-  }
-  useLoop(cv, (c, w, h, dt) => {
-    const s = g.current
-    s.w = w
-    const belt = h * 0.8
-    const r = Math.min(40, w * 0.085)
-    if (!s.over) {
-      s.time += dt
-      s.speed = Math.min(120, 46 + s.score * 0.9)
-      s.next -= dt
-      // тарелки идут с промежутком не меньше ~2,3 тарелки — две под одной машиной не стоят
-      if (s.next <= 0) {
-        s.cakes.push({ x: -r * 1.5, got: [-1, -1, -1], drop: [] })
-        s.next = (r * 4.2) / s.speed + Math.random() * 0.6
-      }
-      for (const k of s.cakes) k.x += s.speed * dt
-      const out = s.cakes.filter((k) => k.x > w + r)
-      s.cakes = s.cakes.filter((k) => k.x <= w + r)
-      for (const k of out) {
-        // пустую тарелку (ничего не положено) не считаем — просто уехала
-        if (k.got.every((v) => v < 0)) continue
-        const want = s.orders.shift()!
-        s.orders.push(randOrder())
-        const ok = want.every((v, i) => v === k.got[i])
-        s.flash.push({ ok, t: 0.8 })
-        if (ok) {
-          s.combo++
-          s.score += 10 * Math.min(5, s.combo)
-          sfx.blip(880, 0.15, 'triangle', 0.08)
-        } else {
-          s.combo = 0
-          s.lives--
-          sfx.miss()
-          if (s.lives <= 0) s.over = 1.6
-        }
-        setHud({ score: s.score, lives: s.lives, order: s.orders[0] })
-      }
-    } else {
-      s.over -= dt
-      if (s.over <= 0) {
-        onEnd(s.score, s.score / 12)
-        return false
-      }
-    }
-    for (let i = 0; i < 3; i++) s.stamp[i] = Math.max(0, s.stamp[i] - dt)
-    // кафе: пастельные полосы, прилавок
-    c.fillStyle = '#2a2236'
-    c.fillRect(0, 0, w, h)
-    for (let x = 0; x < w; x += 36) {
-      c.fillStyle = (x / 36) % 2 ? '#3a2e4c' : '#33284a'
-      c.fillRect(x, 0, 36, belt - 30)
-    }
-    // лента: полосы бегут
-    c.fillStyle = '#4a4a58'
-    c.fillRect(0, belt, w, 22)
-    c.fillStyle = '#5c5c6c'
-    const off = (s.time * s.speed) % 24
-    for (let x = -24 + off; x < w; x += 24) c.fillRect(x, belt + 4, 10, 14)
-    c.fillStyle = '#26262e'
-    c.fillRect(0, belt + 22, w, h - belt - 22)
-    // кляксы мимо торта
-    for (const p of s.splats) {
-      p.t -= dt
-      c.globalAlpha = Math.max(0, Math.min(1, p.t))
-      c.fillStyle = p.c
-      c.beginPath()
-      c.ellipse(p.x + (1.2 - p.t) * s.speed, belt + 2, 14, 5, 0, 0, Math.PI * 2)
-      c.fill()
-    }
-    c.globalAlpha = 1
-    s.splats = s.splats.filter((p) => p.t > 0)
-    // машины: корпус, табличка, поршень с соплом
-    const names = [t('Корж'), t('Мороженое'), t('Украшение')]
-    const cols = ['#ffb04e', '#ff7ac8', '#3fe0ff']
-    for (let i = 0; i < 3; i++) {
-      const x = STATION[i] * w
-      const down = s.stamp[i] > 0 ? 18 : 0
-      c.fillStyle = '#c8c8d4'
-      c.fillRect(x - 5, belt - 150, 10, 46 + down * 1.6)
-      c.fillStyle = '#9aa0b4'
-      c.fillRect(x - 14, belt - 106 + down * 1.6, 28, 12)
-      c.fillStyle = '#e8e8f2'
-      c.fillRect(x - 36, belt - 196, 72, 48)
-      c.fillStyle = cols[i]
-      c.fillRect(x - 36, belt - 196, 72, 8)
-      c.fillStyle = '#26263a'
-      c.font = '11px Comfortaa, sans-serif'
-      c.textAlign = 'center'
-      c.fillText(names[i], x, belt - 162)
-      // подсветка: под машиной есть торт, которому это нужно
-      if (s.cakes.some((k) => Math.abs(k.x - x) < 32 && k.got[i] < 0)) {
-        c.strokeStyle = cols[i]
-        c.lineWidth = 2
-        c.strokeRect(x - r * 1.3, belt - r * 1.5, r * 2.6, r * 1.9)
-      }
-    }
-    c.textAlign = 'left'
-    for (const k of s.cakes) drawCake(c, k.x, belt - 6, r, k.got)
-    // окошко выдачи справа: зелёная или красная вспышка
-    for (const f of s.flash) {
-      f.t -= dt
-      c.globalAlpha = Math.max(0, f.t)
-      c.fillStyle = f.ok ? '#3fd08a' : '#ff5a5a'
-      c.fillRect(w - 10, belt - 70, 10, 92)
-    }
-    c.globalAlpha = 1
-    s.flash = s.flash.filter((f) => f.t > 0)
-    // заказ — карточка сверху: какой торт сейчас ждут в конце ленты, и два следующих мельче
-    const card = (o: CakeOrder, x: number, y: number, k: number) => {
-      c.fillStyle = 'rgba(255,255,255,0.92)'
-      c.beginPath()
-      c.roundRect(x - 44 * k, y - 34 * k, 88 * k, 74 * k, 10 * k)
-      c.fill()
-      drawCake(c, x, y + 14 * k, 22 * k, o)
-    }
-    c.fillStyle = '#bfd4ff'
-    c.font = '13px Comfortaa, sans-serif'
-    c.textAlign = 'center'
-    c.fillText(t('Заказ'), w / 2, 18)
-    card(s.orders[0], w / 2, 62, 1)
-    card(s.orders[1], w / 2 + 92, 62, 0.62)
-    card(s.orders[2], w / 2 + 146, 62, 0.62)
-    c.textAlign = 'left'
-    if (s.time < 3 && !s.over) {
-      c.fillStyle = '#ffd86a'
-      c.font = '14px Comfortaa, sans-serif'
-      c.textAlign = 'center'
-      c.fillText(t('Жми, когда тарелка под машиной'), w / 2, belt - 214)
-      c.textAlign = 'left'
-    }
-  })
-  const btn = 'ps-btn flex h-11 min-w-0 flex-1 items-center justify-center !px-0 text-[20px]'
-  return (
-    <>
-      <div className="flex justify-between px-4 pt-2 text-[15px]">
-        <span>{t('Очки: {0}', hud.score)}</span>
-        <span>{'♥'.repeat(Math.max(0, hud.lives))}</span>
-      </div>
-      <canvas ref={cv} className="w-full flex-1 touch-none" />
-      <div className="grid grid-cols-3 gap-2 px-3 pb-2">
-        <div className="flex flex-col gap-1.5">
-          {CAKE_SHAPES.map((x, i) => (
-            <button key={x} className={btn} onPointerDown={(e) => (e.preventDefault(), press(0, i))}>
-              <span className="text-[#d9a35e]">{x}</span>
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-col gap-1.5">
-          {CAKE_FLAVORS.map((x, i) => (
-            <button key={x.n} className={btn} aria-label={t(x.n)} onPointerDown={(e) => (e.preventDefault(), press(1, i))}>
-              <span className="block h-5 w-5 rounded-full" style={{ background: x.c }} />
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-col gap-1.5">
-          {CAKE_TOPS.map((x, i) => (
-            <button key={x} className={btn} onPointerDown={(e) => (e.preventDefault(), press(2, i))}>
-              {x}
-            </button>
-          ))}
-        </div>
       </div>
     </>
   )
@@ -1488,17 +1103,17 @@ export function MiniGames({ onClose, start }: { onClose: () => void; start?: Gam
   const { state, update } = useStore()
   const [play, setPlay] = useState<GameId | null>(start ?? null)
   const [round, setRound] = useState(0) // новая партия — новый ключ
-  const [res, setRes] = useState<{ score: number; got: number; best: boolean } | null>(null)
+  const [res, setRes] = useState<{ score: number; got: number; best: boolean; note?: Note } | null>(null)
   const today = dayKey()
   const g = state.game
   const earned = g?.play?.day === today ? g.play.coins : 0
   const cap = playCap(g)
-  const end = (id: GameId) => (score: number, coins: number) => {
+  const end = (id: GameId) => (score: number, coins: number, note?: Note) => {
     const got = Math.max(0, Math.min(Math.floor(coins), cap - earned))
     const best = score > (g?.best?.[id] ?? 0)
     update((d) => void playReward(d, today, id, score, coins))
     if (got) sfx.sticker()
-    setRes({ score, got, best })
+    setRes({ score, got, best, note })
   }
   const again = () => (sfx.select(), setRes(null), setRound(round + 1))
   const menu = () => (sfx.back(), setRes(null), start ? onClose() : setPlay(null)) // с автомата в комнате — обратно в комнату
@@ -1516,7 +1131,7 @@ export function MiniGames({ onClose, start }: { onClose: () => void; start?: Gam
               <span className="text-[17px]">{t(x.title)}</span>
               <span className="text-[12px] text-[#9aa6c8]">
                 {t(x.hint)}
-                {g?.best?.[x.id] ? ` · ${t('рекорд {0}', g.best[x.id])}` : ''}
+                {g?.best?.[x.id] ? ` · ${t(x.id === 'bags' ? 'пройдено уровней: {0}' : 'рекорд {0}', g.best[x.id])}` : ''}
               </span>
             </button>
           ))}
@@ -1531,20 +1146,21 @@ export function MiniGames({ onClose, start }: { onClose: () => void; start?: Gam
           {play === 'memory' && <Memory onEnd={end('memory')} />}
           {play === 'claw' && <Claw onEnd={end('claw')} />}
           {play === 'dance' && <Dance onEnd={end('dance')} />}
-          {play === 'cake' && <Cake onEnd={end('cake')} />}
+          {play === 'cake' && <CakeShop onEnd={end('cake')} />}
+          {play === 'bags' && <BagJam level={(g?.best?.bags ?? 0) + 1} onEnd={end('bags')} />}
         </div>
       )}
       {play && res && (
         <div className="flex flex-1 items-center justify-center px-6">
           <div className="ps-panel sheet-in w-full max-w-[340px] text-center">
-            <div className="ps2-bar px-4 py-2">{res.best ? t('Новый рекорд!') : t('Конец игры')}</div>
-            <div className="py-4 text-[34px]">{res.score}</div>
+            <div className="ps2-bar px-4 py-2">{res.note?.title ?? (res.best ? t('Новый рекорд!') : t('Конец игры'))}</div>
+            {res.note ? <div className="h-4" /> : <div className="py-4 text-[34px]">{res.score}</div>}
             <div className="pb-4 text-[15px] text-[#ffd86a]">{res.got ? `+${res.got} 🪙` : earned >= cap ? t('На сегодня монеты из игр кончились') : t('В этот раз без монет')}</div>
           </div>
         </div>
       )}
       <div className="ps2-bottom px-3">
-        <Hints items={res ? [['x', t('Ещё раз'), again], ['o', t('В меню'), menu]] : play ? [['o', t('Выйти'), menu]] : [['o', t('Назад'), () => (sfx.back(), onClose())]]} />
+        <Hints items={res ? [['x', res.note?.next ?? t('Ещё раз'), again], ['o', t('В меню'), menu]] : play ? [['o', t('Выйти'), menu]] : [['o', t('Назад'), () => (sfx.back(), onClose())]]} />
       </div>
     </div>
   )

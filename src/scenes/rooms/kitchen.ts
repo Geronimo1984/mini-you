@@ -3,7 +3,7 @@ import { t as tr } from '../../lib/i18n'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { block, checkerTex, padTex, glb, graniteTex, mat, paint, plane, softPoint, std, woodTex, type RoomAction, type RoomCtx, type RoomDef, type RoomLive } from './kit'
 import { MW_OPEN, microwave, type MwLive } from './micro'
-import { sfx } from '../../hud/sfx'
+import { microSfx, sfx } from '../../hud/sfx'
 import { pillDrum } from './pills'
 import { PILL_BOTTLES, realModel, realModelAnim } from './models'
 import { fridgeNow, pickFridge } from './fridgeBus'
@@ -123,22 +123,65 @@ function fridge() {
   return g
 }
 
-/** Белые объёмные стрелки листания по бокам холодильника, как в кадре ролика. */
+/** Объёмные стрелки листания по бокам холодильника: бледно-лиловые, под свет кухни, со светлой фаской; мягко светятся, пульсируют и тянутся наружу —
+ *  видно, что их нажимают. */
 function arrows() {
   const g = new THREE.Group()
-  const m = std({ color: 0xf4f2fa, metalness: 0.2, roughness: 0.35, emissive: 0x30303a })
+  // скруглённый треугольник остриём вправо, с толщиной и фаской
+  const sh = new THREE.Shape()
+  const P = [[0.075, 0], [-0.045, 0.075], [-0.045, -0.075]].map(([x, y]) => new THREE.Vector2(x, y))
+  P.forEach((p, i) => {
+    const from = p.clone().lerp(P[(i + 2) % 3], 0.16)
+    const to = p.clone().lerp(P[(i + 1) % 3], 0.16)
+    if (i) sh.lineTo(from.x, from.y)
+    else sh.moveTo(from.x, from.y)
+    sh.quadraticCurveTo(p.x, p.y, to.x, to.y)
+  })
+  sh.closePath()
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.016, bevelSegments: 4, curveSegments: 6 })
+  geo.translate(0, 0, -0.015)
+  const m = std({ color: 0xb9acd8, metalness: 0.1, roughness: 0.4, emissive: 0x6c5ca8 })
+  const edge = std({ color: 0xf1ecff, metalness: 0.1, roughness: 0.25, emissive: 0x9a8cc8 }) // фаска светлее — читается толщина
+  // ореол вокруг стрелки
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const x = c.getContext('2d')!
+  const gr = x.createRadialGradient(32, 32, 2, 32, 32, 32)
+  gr.addColorStop(0, 'rgba(200,186,255,0.6)')
+  gr.addColorStop(0.4, 'rgba(160,140,235,0.22)')
+  gr.addColorStop(1, 'rgba(130,110,220,0)')
+  x.fillStyle = gr
+  x.fillRect(0, 0, 64, 64)
+  const halo = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+  const area = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  const movers: [THREE.Object3D, number][] = []
   for (const s of [-1, 1]) {
-    const a = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.17, 4), m)
+    const a = new THREE.Group()
     a.userData.arrow = s // −1 — влево, 1 — вправо: листают виды кухни
-    a.rotation.z = (-s * Math.PI) / 2 // остриём наружу
-    a.rotation.x = 0.5
     a.position.set(s < 0 ? -0.72 : 0.621, s < 0 ? 0.78 : 0.751, s < 0 ? 1.45 : 1.452) // по бокам, за краями холодильника — не ложатся на полки с продуктами
-    if (s > 0) a.rotation.y = -0.3 // правая стрелка — как выставила хозяйка
-    a.castShadow = true
+    const body = new THREE.Mesh(geo, [m, edge])
+    body.rotation.set(-0.25, s < 0 ? Math.PI - 0.5 : 0.5, 0) // вполоборота — видны толщина и фаска
+    body.castShadow = true
+    const glow = new THREE.Sprite(halo)
+    glow.scale.setScalar(0.4)
+    glow.position.z = -0.05
+    glow.raycast = () => {} // нажимается сама стрелка с запасом (area), а не весь ореол
+    const hit = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), area)
+    hit.position.z = 0.05
+    hit.userData.noAO = true
+    a.add(glow, body, hit)
+    movers.push([body, s])
     g.add(a)
   }
   g.position.set(-0.0595, 0.1385, 0.006) // пара стрелок выше и левее — расстановка хозяйки
   g.scale.setScalar(1.041)
+  g.userData.tick = (t: number) => {
+    const k = 0.5 + 0.5 * Math.sin(t * 3.4)
+    m.emissiveIntensity = 0.2 + 0.5 * k
+    edge.emissiveIntensity = 0.3 + 0.6 * k
+    halo.opacity = 0.25 + 0.55 * k
+    for (const [o, s] of movers) o.position.x = s * 0.018 * k
+  }
   return g
 }
 
@@ -353,6 +396,10 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
     // дверца открывается, стакан плавно выезжает вперёд и опускается на столешницу, над ним — ✕ «съесть» →
     // съели — на поддоне новый стакан. Расстановка и ракурс подлёта — хозяйкой в превью
     const HEAT = 8
+    const PRESS = 2.1 // дверца закрылась (0.7 с), набрали время на кнопках — и загудело
+    const BEEP = 1.15 // три сигнала готовности, потом открывается дверца
+    let heatFor = HEAT
+    let own = false // греем своё (вписанное в строку): готово — съедается само
     const noodle = new THREE.Group()
     const eatAct = { label: tr('Съесть лапшу'), say: tr('М-м, горячая лапша!') }
     ctx.item(noodle, tr('Лапша'), [], undefined, 'hidden') // раньше микроволновки: стакан — свой подлёт, без меню; готовый съедают нажатием
@@ -386,6 +433,7 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
     mw.add(start)
     let phase: 'idle' | 'close' | 'heat' | 'out' | 'ready' | 'eat' = 'idle'
     let fresh = false // новый стакан после съеденного — появляется, а не стоит сразу
+    let opened = false // щелчок открытия уже был
     let t0 = -1
     const ease = (k: number) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k))
     // подогрев начинается, только когда в общем плане нажали на саму микроволновку
@@ -396,6 +444,11 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
     const onEat = (e: Event) => {
       if ((e as CustomEvent<RoomAction>).detail?.label === eatAct.label && phase === 'ready') (phase = 'eat'), (t0 = -1)
     }
+    const onOwn = () => {
+      own = true
+      if (phase === 'idle') (phase = 'close'), (t0 = -1), (heatFor = 5)
+    }
+    window.addEventListener('micro-heat', onOwn)
     window.addEventListener('room-focus', onFocus)
     window.addEventListener('room-action', onEat)
     // готовую лапшу съедают сразу нажатием по стакану или ✕ над ним — без меню
@@ -412,7 +465,10 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
     const mwTick = (t: number) => {
       const l = mwLive
       if (!l) return
-      if (t0 < 0) t0 = t
+      if (t0 < 0) {
+        t0 = t
+        if (phase === 'close') microSfx.shut(0.58), microSfx.keys(1.05)
+      }
       const k = t - t0
       const go = (p: typeof phase) => ((phase = p), (t0 = t))
       const cupIn = l.inside
@@ -428,23 +484,29 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
         noodle.position.copy(cupIn)
         noodle.scale.setScalar(phase === 'idle' && fresh ? Math.min(1, 0.001 + ease(k / 0.4)) : 1) // новый стакан появляется
         noodle.rotation.y = 0
-        l.heat(0, 0)
+        l.heat(0, phase === 'close' && k > 1.5 ? heatFor : 0) // набрали — время на табло
         l.door.rotation.y = phase === 'idle' ? -MW_OPEN : -MW_OPEN * (1 - ease(k / 0.7))
-        if (phase === 'close' && k >= 0.8) go('heat'), (fresh = false)
+        if (phase === 'close' && k >= PRESS) go('heat'), (fresh = false)
       } else if (phase === 'heat') {
         noodle.position.copy(cupIn)
         noodle.rotation.y = k * 0.8 // крутится на поддоне
         l.door.rotation.y = 0
-        l.heat(0.75 + 0.25 * Math.sin(t * 9) * Math.sin(t * 2.3), HEAT - k)
-        if (k >= HEAT) go('out'), sfx.select()
+        l.heat(0.75 + 0.25 * Math.sin(t * 9) * Math.sin(t * 2.3), heatFor - k)
+        microSfx.hum(mode === 'micro' ? 0.13 : 0.05) // из другого угла кухни — тише
+        if (k >= heatFor) go('out'), (heatFor = HEAT), (opened = false), microSfx.done()
       } else if (phase === 'out') {
-        // дверца открывается (0–0.7 с); стакан выезжает вперёд из проёма (0.7–1.5), потом плавно опускается (1.5–2.1)
+        // три сигнала (BEEP), потом дверца открывается (0–0.7 с); стакан выезжает вперёд из проёма (0.7–1.5), потом плавно опускается (1.5–2.1)
         l.heat(0, 0)
-        l.door.rotation.y = -MW_OPEN * ease(k / 0.7)
-        const a = ease((k - 0.7) / 0.8)
-        const b = ease((k - 1.5) / 0.6)
+        const o = k - BEEP
+        if (o >= 0 && !opened) (opened = true), microSfx.open()
+        l.door.rotation.y = -MW_OPEN * ease(o / 0.7)
+        const a = ease((o - 0.7) / 0.8)
+        const b = ease((o - 1.5) / 0.6)
         noodle.position.lerpVectors(cupIn, front, a).lerp(out, b)
-        if (k >= 2.1) go('ready')
+        if (o >= 2.1) go('ready')
+      } else if (phase === 'ready' && own) {
+        go('eat'), (own = false)
+        window.dispatchEvent(new Event('micro-done'))
       } else if (phase === 'ready') {
         noodle.position.copy(out)
         noodle.rotation.y = 0.2 * Math.sin(k * 1.5)
@@ -465,6 +527,16 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
     cab.position.set(1.9462, 1.9117, 0.025) // выше и чуть правее — расстановка хозяйки; чуть от стены — повёрнутый угол не уходит в неё
     cab.rotation.y = 0.09
     scene.add(cab)
+    // △ у аптечки — как ○ у микроволновки: нажми, чтобы открыть (видно в зоне микроволновки; нажатие — zoneTap)
+    const cabMark = new THREE.Sprite(new THREE.SpriteMaterial({ map: padTex('#3fd08a', 'tri'), depthTest: false, transparent: true }))
+    cabMark.scale.setScalar(0.07)
+    cabMark.renderOrder = 10
+    cab.add(cabMark)
+    const cabTick = (t: number) => {
+      cabMark.visible = mode === 'micro'
+      cabMark.position.set(0.05, 0.27 + 0.012 * Math.sin(t * 3), 0.3)
+      cabMark.material.opacity = 0.75 + 0.25 * Math.sin(t * 5)
+    }
     ctx.item(cab, tr('Аптечка'), [{ label: tr('Открыть аптечку'), go: 'pills' }])
     // на левой тумбе — вода: большая бутыль, стакан, бутылочки Yakult
     const drink = waterCorner()
@@ -479,7 +551,9 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
     const yakSpin = yakults.map((y) => {
       const g = new THREE.Group() // крутится эта группа, а сама бутылочка летает
       while (y.children.length) g.add(y.children[0])
-      y.add(g)
+      // место бутылочки держит внешняя группа: покачивание (Room3D) само ставит высоту своей группы от нуля —
+      // раньше из-за этого бутылочки на полвысоты (5,5 см) уходили в столешницу
+      y.add(new THREE.Group().add(g))
       ctx.spin(g, { idle: 0.2, sway: 0.08, tilt: 0.01 }) // на столе покачиваются, как продукты в холодильнике
       return g
     })
@@ -487,12 +561,20 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
     // ось вращения — середина бутылочки: крутится на месте в любую сторону, не заваливаясь в соседей
     yakults.forEach((y, k) => y.addEventListener('childadded', (e) => {
       const c = (e as unknown as { child: THREE.Object3D }).child
-      if (c === yakSpin[k]) return
+      const hold = yakSpin[k].parent!
+      if (c === hold) return
       yakSpin[k].add(c)
+      // пока модель грузилась, группа уже покачивалась: меряем в покое, иначе бутылочка уезжала с места — тем дальше,
+      // чем дольше загрузка
+      const turned = yakSpin[k].quaternion.clone()
+      yakSpin[k].quaternion.identity()
       y.updateWorldMatrix(true, true)
       const mid = y.worldToLocal(new THREE.Box3().setFromObject(c).getCenter(new THREE.Vector3()))
-      yakSpin[k].position.copy(mid)
+      // дно — ровно на столешнице (y = 0 уголка)
+      const low = y.worldToLocal(new THREE.Vector3(0, new THREE.Box3().setFromObject(c, true).min.y, 0)).y
+      hold.position.copy(mid).setY(mid.y - low + 0.001)
       c.position.sub(mid)
+      yakSpin[k].quaternion.copy(turned)
     }))
     let yakSel = -1
     const yakK = yakults.map(() => 0) // насколько выплыла каждая
@@ -531,7 +613,7 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
         const toW = YAK_AT.clone().sub((yakOff[k] ?? new THREE.Vector3()).clone().multiplyScalar(YAK_S))
         y.position.copy(yakHome[k]).lerp(drink.worldToLocal(toW), e)
         y.position.y += Math.sin(e * Math.PI) * 0.06 // взлетает из ряда дугой, а не сквозь соседей
-        y.position.y += (1 - e) * 0.004 * (0.6 + Math.sin(yakT * 1.8 + k * 2)) // на столе слегка подпрыгивает
+        y.position.y += (1 - e) * 0.004 * (0.5 + 0.5 * Math.sin(yakT * 1.8 + k * 2)) // на столе слегка подпрыгивает — только вверх
         y.scale.setScalar(1 + (YAK_S - 1) * e)
       })
     }
@@ -629,7 +711,8 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
     const room = softPoint(0xb8a8ff, 3.2, 8, 1.1, 12) // стена светлеет кверху справа, как в кадре
     room.position.set(1.3, 2.9, 2.2)
     scene.add(room)
-    scene.add(arrows())
+    const sideArrows = arrows()
+    scene.add(sideArrows)
     // зоны кухни: нажатие по чужой зоне — сразу перелёт туда, без меню (холодильник, вода, микроволновка, аптечка)
     const zones: [THREE.Object3D, Mode][] = [[fr, 'eat'], [drink, 'water'], [cl, 'water'], [mw, 'micro'], [cab, 'pills']]
     const zoneTap = (hit: THREE.Object3D | null) => {
@@ -664,7 +747,7 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
     let lastT = 0
     const live: RoomLive = {
       tap: (hit) => arrowTap(hit) || zoneTap(hit) || yakTap(hit) || noodleTap(hit) || (mode === 'eat' ? eatTap(hit) : mode === 'pills' ? (drum.live.tap?.(hit), true) : false),
-      tick: (t) => (mode === 'pills' && drum.live.tick?.(t), drink.userData.tick(t), mwTick(t), yakTick(Math.min(0.1, t - (lastT || t))), (lastT = t)),
+      tick: (t) => (mode === 'pills' && drum.live.tick?.(t), drink.userData.tick(t), mwTick(t), cabTick(t), sideArrows.userData.tick(t), yakTick(Math.min(0.1, t - (lastT || t))), (lastT = t)),
       swipe: (dx, dy) => (mode === 'pills' ? (drum.live.swipe?.(dx, dy) ?? false) : false),
       grab: (obj) => {
         if (mode === 'pills') return drum.live.grab?.(obj) ?? true
@@ -672,6 +755,7 @@ function buildKitchen(scene: THREE.Scene, ctx: RoomCtx, mode0: Mode) {
         return k < 0 || k === yakSel // бутылочку крутят только выбранную, в воздухе
       },
       dispose: () => {
+        window.removeEventListener('micro-heat', onOwn)
         window.removeEventListener('room-focus', onFocus)
         window.removeEventListener('room-action', onEat)
         window.removeEventListener('fridge-items', placeRef)

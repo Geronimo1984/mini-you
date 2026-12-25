@@ -11,6 +11,7 @@ interface Rec {
   interimResults: boolean
   continuous: boolean
   onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null
+  onvoice?: (() => void) | null // приложение для Mac: слышен голос (в браузере такого нет)
   onend: (() => void) | null
   onerror: (() => void) | null
   start: () => void
@@ -21,25 +22,64 @@ type RecCtor = new () => Rec
 const w = window as unknown as { SpeechRecognition?: RecCtor; webkitSpeechRecognition?: RecCtor }
 const Speech = w.SpeechRecognition ?? w.webkitSpeechRecognition
 
-function useDictation(onText: (s: string) => void) {
+/** Текст приходит по ходу речи: s — всё, что услышано к этой минуте, was — что уже вставлено этой же записью. */
+type OnText = (s: string, was: string) => void
+
+function useDictation(onText: OnText) {
   const [on, setOn] = useState(false)
   const rec = useRef<Rec | null>(null)
+  const stop = useRef(() => {})
   const cb = useRef(onText)
   cb.current = onText
-  useEffect(() => () => rec.current?.abort(), [])
+  useEffect(
+    () => () => {
+      const r = rec.current
+      if (r) (r.onresult = r.onend = r.onerror = r.onvoice = null), r.abort() // поле закрыли — текст уже некуда вставлять
+    },
+    [],
+  )
   const toggle = () => {
     if (!Speech) return
-    if (on) return rec.current?.stop()
+    if (on) return stop.current()
     const r = new Speech()
-    r.lang = locale
-    r.interimResults = false
+    // говорят обычно на своём языке, даже если интерфейс игры английский: у кого система русская — распознаём русский
+    r.lang = /^ru/i.test(navigator.language) ? 'ru-RU' : locale
+    r.interimResults = true
     r.continuous = false
+    // Safari и приложение для Mac сами конец фразы не ловят и «окончательный» текст могут не прислать: берём последний
+    // услышанный вариант; 3,5 с без голоса и нового текста — фраза закончена (1,6 с обрывали на полуслове); если молчат
+    // с самого начала — выключаем через 8 с
+    let shown = ''
+    let over = false
+    let timer = window.setTimeout(() => halt(), 8000)
     r.onresult = (e) => {
-      let s = ''
-      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) s += e.results[i][0].transcript
-      if (s.trim()) cb.current(s.trim())
+      if (over) return
+      const text = Array.from(e.results, (x) => x[0].transcript).join(' ').replace(/\s+/g, ' ').trim()
+      if (text && text !== shown) cb.current(text, shown), (shown = text)
+      wait()
     }
-    r.onend = r.onerror = () => setOn(false)
+    let halting = false
+    const wait = () => {
+      if (halting || over) return
+      clearTimeout(timer)
+      timer = window.setTimeout(halt, shown ? 3500 : 8000)
+    }
+    r.onvoice = wait
+    const finish = () => {
+      clearTimeout(timer)
+      if (over) return // onerror и onend приходят оба
+      over = true
+      setOn(false)
+    }
+    // о конце записи браузер может и не сообщить — тогда кнопка осталась бы нажатой, и второй раз не включить
+    const halt = () => {
+      halting = true
+      r.stop()
+      clearTimeout(timer)
+      timer = window.setTimeout(finish, 2000)
+    }
+    stop.current = halt
+    r.onend = r.onerror = finish
     rec.current = r
     sfx.select()
     r.start()
@@ -48,10 +88,15 @@ function useDictation(onText: (s: string) => void) {
   return { on, toggle }
 }
 
-/** Дописать надиктованное к тексту поля через пробел. */
-export const append = (s: string) => (v: string) => (v.trim() ? `${v.trimEnd()} ${s}` : s)
+/** Дописать надиктованное к тексту поля через пробел; следующий вариант фразы заменяет прежний (was). Поле за это
+ *  время поправили руками или уже отправили — не трогаем. */
+export const append = (s: string, was = '') => (v: string) => {
+  if (was && !v.endsWith(was)) return v
+  const before = (was ? v.slice(0, -was.length) : v).trimEnd()
+  return before ? `${before} ${s}` : s
+}
 
-export function MicButton({ onText, kind = 'ps2' }: { onText: (s: string) => void; kind?: 'ps2' | 'win95' }) {
+export function MicButton({ onText, kind = 'ps2' }: { onText: OnText; kind?: 'ps2' | 'win95' }) {
   const { on, toggle } = useDictation(onText)
   if (!Speech) return null // браузер не умеет распознавать речь — кнопки нет
   const label = on ? t('Остановить диктовку') : t('Диктовать')
@@ -72,7 +117,7 @@ export function MicButton({ onText, kind = 'ps2' }: { onText: (s: string) => voi
     )
   const c = on ? '#ff5a5a' : '#9aa6ff'
   return (
-    <button type="button" className={`shrink-0 self-center rounded-full active:opacity-60 ${on ? 'mic-rec' : ''}`} onClick={toggle} aria-label={label} title={label}>
+    <button type="button" className={`relative shrink-0 self-center rounded-full after:absolute after:-inset-[6px] after:content-[''] active:opacity-60 ${on ? 'mic-rec' : ''}`} onClick={toggle} aria-label={label} title={label}>
       <svg width="34" height="34" viewBox="0 0 20 20" className="block" aria-hidden>
         <defs>
           <radialGradient id="mic-pad" cx="40%" cy="35%" r="70%">

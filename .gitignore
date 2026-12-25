@@ -1,2 +1,9 @@
 node_modules
 dist
+desktop/build
+.DS_Store
+.env*
+# лицензия Cloudy Creates не разрешает раздавать эти файлы открыто: лежат только на компьютере
+public/models/bag/burger.glb
+public/models/bag/fries.glb
+public/models/bag/fast.png

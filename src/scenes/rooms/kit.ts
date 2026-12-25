@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 /** Комната кадра: камера ролика и сборка сцены. Размер кадра w×h — тот же, что у сцены в catalog. */
 export interface RoomDef {
+  lean?: boolean // тяжёлая комната: свой графический движок (gl.ts), картинки, ушедшие на видеокарту, из обычной памяти убираются (models.ts releaseUploaded)
   group?: string // виды одной комнаты (зоны кухни): одна живая сцена, между видами камера перелетает
   still?: boolean // камера общего вида стоит неподвижно — без «дыхания»
   sheetLift?: boolean // нижний лист (карточка) закрывает низ кадра — картинка сдвигается вверх на половину его высоты
@@ -28,6 +29,8 @@ export interface RoomDef {
 /** Что сборка комнаты может вернуть: покадровое обновление и свои жесты (вернуть true — жест обработан). */
 export interface RoomLive {
   ready?: Promise<unknown> // комната показывается, когда это исполнится (все модели загружены), — не по одной вещи на чёрном
+  prepare?: () => void | Promise<void> // всё загружено, комнату сейчас покажут: привести сцену к окончательному виду (число ламп, склейка) до сборки шейдеров
+  later?: () => THREE.Object3D[] // что понадобится позже (соседние залы): готовится понемногу, пока комната на экране
   tick?: (t: number) => void
   setMode?: (mode: string) => void // сменился вид той же комнаты (зона кухни)
   dispose?: () => void // комнату закрыли: снять подписки на события окна (иначе старая комната отвечает на кнопки новой)
@@ -36,6 +39,13 @@ export interface RoomLive {
   grab?: (obj: THREE.Object3D) => boolean // можно ли сейчас крутить этот предмет пальцем
   swipe?: (dx: number, dy: number) => boolean
   back?: () => boolean
+}
+
+/** Подготовка новой вещи к показу в живой комнате (Room3D): шейдеры, картинки и сетки уходят на видеокарту порциями, и
+ *  вещь появляется без рывка. Пока комната грузится — ничего не ждёт: там всё готовится разом. */
+export const warmBus = { run: null as ((o: THREE.Object3D) => Promise<void>) | null }
+export const warmed = async (o: THREE.Object3D) => {
+  if (warmBus.run) await Promise.race([warmBus.run(o).catch(() => {}), new Promise((r) => setTimeout(r, 4000))])
 }
 
 /** Действие предмета в меню подлёта: перейти в место игры (go) или мини-ты что-то скажет (say). */
@@ -260,7 +270,7 @@ export const tileTex = (base: string, grout: string, repeat: [number, number]) =
   }, repeat)
 
 /** Значок кнопки PS2 для парящих подсказок: серый шарик с цветным ✕ или ○. */
-export function padTex(color: string, k: 'x' | 'o') {
+export function padTex(color: string, k: 'x' | 'o' | 'tri') {
   const c = document.createElement('canvas')
   c.width = c.height = 64
   const x = c.getContext('2d')!
@@ -276,6 +286,7 @@ export function padTex(color: string, k: 'x' | 'o') {
   x.lineCap = 'round'
   x.beginPath()
   if (k === 'x') x.moveTo(20, 20), x.lineTo(44, 44), x.moveTo(44, 20), x.lineTo(20, 44)
+  else if (k === 'tri') (x.lineJoin = 'round'), x.moveTo(32, 17), x.lineTo(47, 43), x.lineTo(17, 43), x.closePath()
   else x.arc(32, 32, 13, 0, Math.PI * 2)
   x.stroke()
   const t = new THREE.CanvasTexture(c)

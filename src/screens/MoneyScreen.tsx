@@ -163,7 +163,7 @@ function TxForm({ onAdd }: { onAdd: (tx: Tx) => void }) {
       <div className="mt-1 flex gap-1">
         <input className="field w-24" inputMode="decimal" placeholder={t('Сумма')} value={amount} onChange={(e) => setAmount(e.target.value)} />
         <input className="field min-w-0 flex-1" placeholder={t('На что')} value={note} onChange={(e) => setNote(e.target.value)} />
-        <MicButton kind="win95" onText={(s) => setNote(append(s))} />
+        <MicButton kind="win95" onText={(s, was) => setNote(append(s, was))} />
         <button type="submit" className="btn shrink-0">
           <Icon name="plus" size={18} />
         </button>
@@ -192,7 +192,7 @@ function Wishes() {
         }}
       >
         <input className="field min-w-0 flex-1" placeholder={t('Хочу…')} value={name} onChange={(e) => setName(e.target.value)} />
-        <MicButton kind="win95" onText={(s) => setName(append(s))} />
+        <MicButton kind="win95" onText={(s, was) => setName(append(s, was))} />
         <input className="field w-24" inputMode="numeric" placeholder={t('Цель ₽')} value={target} onChange={(e) => setTarget(e.target.value)} />
         <button type="submit" className="btn shrink-0">
           <Icon name="plus" size={18} />

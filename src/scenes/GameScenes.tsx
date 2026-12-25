@@ -22,7 +22,7 @@ import { ShelfPanel } from "../panels/SmallPanels";
 import { Hit, Stage, Text } from "./Stage";
 import { setPills } from "./rooms/pillsBus";
 import { PLAY_ZONES, playGo, playNow } from "./rooms/decorBus";
-import { roomBus } from "./rooms/roomBus";
+import { roomBus, roomKey } from "./rooms/roomBus";
 import { COINS_DEBUG, cozyLvl, forgetDevBought } from "../lib/game";
 import { setFridge } from "./rooms/fridgeBus";
 import {
@@ -221,24 +221,49 @@ export function MicroScene({
 }: SceneProps & { onEat: (name: string, m: Macro) => void }) {
   const [v, setV] = useState("");
   const g = guessMacro(v);
+  // своё сначала греется в 3D-микроволновке (kitchen.ts): записываем сразу, а «съели» — когда звякнет;
+  // нажали ещё раз — не ждём
+  const [hot, setHot] = useState("");
+  const finish = () => {
+    say(t("Разогрели и съели: {0}. Вкусно!", lower(hot)));
+    back();
+  };
   const eat = () => {
+    if (hot) return finish();
     const name = v.trim();
     if (!name) return;
     sfx.select();
     onEat(name, g);
-    say(t("Разогрели и съели: {0}. Вкусно!", lower(name)));
-    back();
+    if (roomBus.shown !== roomKey("kitchenMicro")) {
+      // комната ещё не показалась — греть негде
+      say(t("Разогрели и съели: {0}. Вкусно!", lower(name)));
+      return back();
+    }
+    setHot(name);
+    window.dispatchEvent(new Event("micro-heat"));
   };
+  useEffect(() => {
+    if (!hot) return;
+    window.addEventListener("micro-done", finish);
+    return () => window.removeEventListener("micro-done", finish);
+  });
   return (
     <Stage
       id="micro"
       ui={
         <>
           <div
-            className="fixed inset-x-0 z-20 px-4"
+            className="fixed inset-x-0 z-[21] px-4" // выше полосы подсказок: её прозрачный верх накрывал низ поля и микрофона
+           
             style={{ bottom: "calc(64px + env(safe-area-inset-bottom))" }}
           >
+            {hot && (
+              <div className="ps text-center text-[15px]">
+                {t("Ещё греется… Скоро будет готово!")}
+              </div>
+            )}
             <form
+              hidden={!!hot}
               onSubmit={(e) => {
                 e.preventDefault();
                 eat();
@@ -251,10 +276,10 @@ export function MicroScene({
                   value={v}
                   onChange={(e) => setV(e.target.value)}
                 />
-                <MicButton onText={(s) => setV(append(s))} />
+                <MicButton onText={(s, was) => setV(append(s, was))} />
               </div>
             </form>
-            {v.trim() && (
+            {v.trim() && !hot && (
               <div className="ps mt-1 text-[15px]">
                 ≈ {g.kcal} {t("ккал")} · {t("Б")} {g.p} · {t("Ж")} {g.f} ·{" "}
                 {t("У")} {g.c} {g.known ? "" : t("(примерно)")}
@@ -263,7 +288,7 @@ export function MicroScene({
           </div>
           <Bar
             items={[
-              ["x", t("Съесть"), eat],
+              ["x", hot ? t("Не ждать") : t("Разогреть"), eat],
               ["o", t("Назад"), back],
             ]}
           />
