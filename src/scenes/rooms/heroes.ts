@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import { baseOf, isMine, wearMine } from '../../face/saved'
+import { baseOf, isMine, lowMaterial, wearMine } from '../../face/saved'
 import { tracked } from './kit'
 
 // Герои мини-себя — люди из Microsoft Rocketbox (MIT, github.com/microsoft/Microsoft-Rocketbox): FBX со скелетом Bip01
-// и цветовые текстуры (ps1_models/source/rb_game.py → models/rocketbox/<id>/). Движения — из общей библиотеки
+// и цветовые текстуры (ps1_models/source/rb_game.py → models/rocketbox/<id>/); обычные стоят в стиле PS2 (ps2.glb). Движения — из общей библиотеки
 // (scripts/rb_anim.mjs → models/rocketbox/anim/<имя>.json), скелет общий — клип подходит любому. Герой всё время живой:
 // раз в 10 секунд плавно переходит к новому движению из подборки своего пола; своё особое (anim: телефон, наушники,
 // сумка…) выпадает чаще остальных.
@@ -72,7 +72,23 @@ export function prefetchHeroes() {
     .catch(() => undefined)
 }
 
-/** Модель обычного героя с диска, в сантиметрах автора; материалы — уже наши. */
+/** Обычный герой в стиле PS2 — готовый файл со скелетом (scripts/heroes_ps2.js + heroes_ps2_pack.py), сантиметры автора. */
+async function loadReady(id: string) {
+  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js')
+  const m = (await new GLTFLoader().loadAsync(`${DIR}${id}/ps2.glb`)).scene
+  m.traverse((o) => {
+    const mm = o as THREE.SkinnedMesh
+    if (!mm.isMesh) return
+    mm.castShadow = true
+    mm.frustumCulled = false
+    const old = mm.material as THREE.MeshStandardMaterial
+    mm.material = lowMaterial(old.map!, old.alphaTest > 0)
+    old.dispose()
+  })
+  return m
+}
+
+/** Подробная модель героя (FBX): на неё лепится лицо с фото и встают свои герои; материалы — уже наши. */
 export async function loadRaw(id: string) {
   const mgr = new THREE.LoadingManager()
   // FBX ссылается на .tga с диска автора — берём webp рядом с моделью; нормали и блики не нужны (матовый PBR) — вместо
@@ -108,7 +124,7 @@ export async function loadRaw(id: string) {
 export async function loadHero(hero: string, h: number) {
   const id = baseOf(hero)
   const pool = poolOf(id)
-  const model = loadRaw(id).then(async (raw) => (isMine(hero) && (await wearMine(raw, hero)), raw))
+  const model = isMine(hero) ? loadRaw(id).then(async (raw) => (await wearMine(raw, hero), raw)) : loadReady(id)
   const [m, firstClip] = await tracked(Promise.all([model, clipOf(HEROES[id].anim)]))
   // рост — по позе покоя (A-поза), до анимации: в движении рамка другая
   m.updateMatrixWorld(true)

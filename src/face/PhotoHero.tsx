@@ -31,6 +31,11 @@ const GRADES: Record<Grade, { label: string; mark: string; color: string }> = {
 }
 // кому подходит готовая длинная причёска: проверены все героини, у остальных из-под неё видны свои светлые волосы
 const LONG_FITS = ['Female_Adult_08', 'Female_Adult_05', 'Business_Female_04', 'Sports_Female_02']
+// лицо с фото плохо встаёт: маска на лице или светлые волосы при бровях с фото — только обычные герои
+const NO_FACE = ['Police_Male_02', 'Female_Adult_01', 'Female_Adult_04', 'Male_Adult_16']
+const BODIES = Object.keys(HEROES).filter((id) => !NO_FACE.includes(id))
+/** Тело для фото: какой герой стоит, а если он не подходит — первый подходящий его пола. */
+const bodyOf = (id: string) => (BODIES.includes(id) ? id : BODIES.find((b) => HEROES[b].sex === HEROES[id].sex)!)
 const STEPS = ['Леплю лицо…', 'Рисую кожу и волосы…', 'Примеряю причёску…']
 
 type Job = { crop: HTMLCanvasElement; url: string; grade: Grade; notes: PhotoNote[] }
@@ -39,7 +44,7 @@ export default function PhotoHero({ look, onHero }: { look: Look; onHero: (id: s
   const [job, setJob] = useState<Job | null>(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [base, setBase] = useState(baseOf(heroIdOf(look.hero)))
+  const [base, setBase] = useState(() => bodyOf(baseOf(heroIdOf(look.hero))))
   const [long, setLong] = useState(false)
   const [made, setMade] = useState('') // из чего вылеплен показанный герой: то же самое второй раз не лепим
   const [open, setOpen] = useState(true) // выбор тела и причёски; герой готов — сворачивается, иначе на телефоне закрывает ему лицо
@@ -165,8 +170,8 @@ export default function PhotoHero({ look, onHero }: { look: Look; onHero: (id: s
       {job && job.grade !== 'bad' && open && (
         <>
           <div className="text-[13px] text-[#b8c8ff]">{t('Тело, одежда и причёска')}</div>
-          <div className="grid grid-cols-9 gap-[2px] rounded-lg border-2 border-[#c8d4f0] bg-[#101830] p-[3px]">
-            {Object.keys(HEROES).map((id) => (
+          <div className="grid grid-cols-7 gap-[2px] rounded-lg border-2 border-[#c8d4f0] bg-[#101830] p-[3px]">
+            {BODIES.map((id) => (
               <button
                 key={id}
                 aria-pressed={id === base}

@@ -11,9 +11,12 @@ interface Geo {
   groups: { start: number; count: number; materialIndex?: number }[]
 }
 export interface MineModel {
-  mesh: Geo
-  maps: Record<string, Blob> // имя материала → картинка
-  wig: { parts: Geo[]; map: { data: Uint8Array; size: number; flipY: boolean } } | null
+  // герои, созданные до 26.12.2026: подробная сетка, картинки кожи и причёска
+  mesh?: Geo
+  maps?: Record<string, Blob> // имя материала → картинка
+  wig?: { parts: Geo[]; map: { data: Uint8Array; size: number; flipY: boolean } } | null
+  /** Герой в стиле PS2 (face/ps2.js): готовые части — голова, тело, волосы. */
+  low?: { geo: Geo; map: { data: Uint8Array; w: number; h: number; flipY: boolean }; cut: boolean }[]
 }
 export interface Mine {
   id: string
@@ -100,10 +103,12 @@ export async function wearMine(model: THREE.Object3D, id: string) {
   model.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && found.push(o as THREE.SkinnedMesh))
   // тело с головой — самая подробная сетка (её же лепил fit.js)
   const mesh = found.reduce((a, b) => (b.geometry.attributes.position.count > a.geometry.attributes.position.count ? b : a))
+  if (rec.low) return wearLow(mesh, rec.low)
+  if (!rec.mesh) return
   mesh.geometry.dispose()
   mesh.geometry = geometry(rec.mesh)
   for (const m of [mesh.material].flat() as THREE.MeshStandardMaterial[]) {
-    const pic = rec.maps[m.name]
+    const pic = rec.maps?.[m.name]
     if (!pic || !m.map) continue
     const img = new Image()
     const url = URL.createObjectURL(pic)
@@ -132,4 +137,29 @@ export async function wearMine(model: THREE.Object3D, id: string) {
     q.updateMatrixWorld(true)
     q.bind(mesh.skeleton, mesh.bindMatrix)
   }
+}
+
+/** Материал героя в стиле PS2: свет вершин и свет комнаты перемножаются — без поправки он темнее остальной комнаты. */
+export const lowMaterial = (map: THREE.Texture, cut: boolean) =>
+  new THREE.MeshLambertMaterial({ color: new THREE.Color().setScalar(1.35), map, vertexColors: true, side: THREE.DoubleSide, alphaTest: cut ? 0.5 : 0 })
+
+/** Части героя в стиле PS2 — на тот же скелет вместо подробной сетки. */
+export function wearLow(mesh: THREE.SkinnedMesh, low: NonNullable<MineModel['low']>) {
+  mesh.updateMatrixWorld(true)
+  for (const p of low) {
+    const t = new THREE.DataTexture(p.map.data, p.map.w, p.map.h)
+    Object.assign(t, { colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, flipY: p.map.flipY, needsUpdate: true })
+    const mat = lowMaterial(t, p.cut)
+    const q = new THREE.SkinnedMesh(geometry(p.geo), mat)
+    q.castShadow = true
+    q.frustumCulled = false
+    q.position.copy(mesh.position)
+    q.quaternion.copy(mesh.quaternion)
+    q.scale.copy(mesh.scale)
+    mesh.parent!.add(q)
+    q.updateMatrixWorld(true)
+    q.bind(mesh.skeleton, mesh.bindMatrix)
+  }
+  mesh.removeFromParent()
+  mesh.geometry.dispose()
 }

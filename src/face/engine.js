@@ -6,6 +6,7 @@ import { marker, shot, release, releaseMarker, releaseRenderer } from './core.js
 import { fit, SKIN } from './fit.js'
 import { paint, med, patch, px } from './paint.js'
 import { cullWig } from './wig.js'
+import { make, rig } from './ps2.js'
 import { judge } from './judge'
 
 export { release }
@@ -194,7 +195,7 @@ function shadows(D, crop, L) {
 }
 
 // вид выбран на пробах: «нарисованный» — мазки, 512 точек, чуть контрастнее
-const LOOK = { wide: 0.965, kuw: 7, final: 512, contrast: 1.05 }
+const LOOK = { wide: 0.965, kuw: 4, final: 1024, contrast: 1.1 }
 
 /** Вылепить героя: base — чьё тело, long — готовая длинная причёска; возвращает слепок для saved.ts. */
 export async function buildHero(crop, base, long, onStep) {
@@ -213,48 +214,24 @@ export async function buildHero(crop, base, long, onStep) {
       cullWig(f, { min: 8 })
     }
     if (import.meta.env.DEV) console.info('face hero', JSON.stringify(f.log))
-    const thumb = portrait(f)
-    return { model: await snapshot(f), thumb }
+    f.m.updateMatrixWorld(true)
+    await breathe()
+    const G = await make(f) // вид PS2: мало треугольников, маленькие картинки
+    const thumb = portrait(f, G)
+    return { model: { low: rig(f, G) }, thumb }
   } finally {
     releaseRenderer()
   }
 }
 
 /** Портрет для стены выбора — как у остальных: синий фон, голова и плечи вполоборота. */
-function portrait(f) {
+function portrait(f, G) {
   const sc = new THREE.Scene()
   sc.background = new THREE.Color(0x1a2a5a)
-  sc.add(new THREE.HemisphereLight(0xffffff, 0x777788, 1.7), f.m)
-  const key = new THREE.DirectionalLight(0xfff1e0, 1.7)
-  key.position.set(-60, 220, 160)
-  sc.add(key)
+  sc.add(G) // свет уже в цвете вершин
   const y = f.A[1].y - 1
   const cam = new THREE.PerspectiveCamera(18, 1, 1, 2000)
   cam.position.set(-50, y, 110)
   cam.lookAt(0, y, 0)
   return shot(sc, cam, 192, 192).toDataURL('image/jpeg', 0.85)
-}
-
-const blob = (c) => new Promise((res) => c.toBlob(res, 'image/webp', 0.92))
-
-/** Слепок: сетка, картинки кожи и причёска — без самого фото. */
-async function snapshot(f) {
-  const geo = (g) => ({
-    attributes: Object.fromEntries(
-      ['position', 'normal', 'uv', 'skinIndex', 'skinWeight'].map((n) => {
-        const a = g.attributes[n]
-        return [n, { array: a.array.slice(), size: a.itemSize, norm: a.normalized }]
-      }),
-    ),
-    index: g.index ? g.index.array.slice() : null,
-    groups: g.groups.map((x) => ({ ...x })),
-  })
-  const maps = {}
-  for (const m of f.mesh.material) if (m.map?.image instanceof HTMLCanvasElement) maps[m.name] = await blob(m.map.image)
-  const wig = f.wig && {
-    parts: f.wig.map((q) => geo(q.geometry)),
-    // цвет под прозрачным нужен целым (иначе светлая кайма у прядей) — храним точки как есть, не картинкой
-    map: { data: f.wig[0].material.map.image.data, size: f.wig[0].material.map.image.width, flipY: f.wig[0].material.map.flipY },
-  }
-  return { mesh: geo(f.mesh.geometry), maps, wig: wig ?? null }
 }
